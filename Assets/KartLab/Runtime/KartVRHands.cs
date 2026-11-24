@@ -48,6 +48,8 @@ namespace KartLab
         public string leftGloveResource = "VR/GantGauche", rightGloveResource = "VR/GantDroit";
         [Tooltip("Décalage du gant par rapport à la manette (repère du gant).")]
         public Vector3 gloveOffset = new(0, 0, -.03f);
+        [Tooltip("Taille des gants (1 = environ 23 cm de la manchette au bout des doigts).")]
+        public float gloveScale = .9f;
         public Color skinColor = new(.93f, .74f, .6f);
         public Color gloveColor = new(.13f, .13f, .15f);
 
@@ -223,8 +225,14 @@ namespace KartLab
                 hand.mode = Mode.Wheel;
                 // Position de conduite classique « 10 h 10 » : main gauche à 10 h, main droite à 2 h,
                 // sur la jante et dans le repère du volant (les mains tournent avec lui).
+                // Calculé dans le repère du kart puis accroché au volant : 10 h 10 vu du pilote, quel que soit l'angle actuel du volant.
                 float clock = (hand.side < 0 ? wheelLeftClock : wheelRightClock) * Mathf.Deg2Rad;
-                hand.rimOnWheel = new Vector3(Mathf.Cos(clock), Mathf.Sin(clock), 0) * wheelRadius;
+                Vector3 rimWorld = wheel.position + WheelRest * (new Vector3(Mathf.Cos(clock), Mathf.Sin(clock), 0) * wheelRadius);
+                hand.rimOnWheel = wheel.InverseTransformPoint(rimWorld);
+#if UNITY_EDITOR
+                Vector3 seen = motor.transform.InverseTransformDirection(rimWorld - wheel.position);
+                Debug.Log($"[VR HANDS] main {(hand.side < 0 ? "gauche" : "droite")} sur le volant : rayon {wheelRadius:0.000} m, position dans le kart x={seen.x:0.00} y={seen.y:0.00} (attendu : {(hand.side < 0 ? "x<0" : "x>0")}, y>0)");
+#endif
                 ReanchorWheel();
                 Pulse(hand, .25f, .05f);
                 return;
@@ -314,7 +322,21 @@ namespace KartLab
 
         // ------------------------------------------------------------------ volant
 
-        Quaternion WheelRest => (wheel.parent ? wheel.parent.rotation : Quaternion.identity) * Quaternion.Euler(45, 0, 0);
+        /// <summary>
+        /// Repère du volant au repos, construit depuis le kart : X = droite du kart, Z = perpendiculaire au volant
+        /// en s'éloignant du pilote, Y = haut du volant. Ne dépend ni de l'objet parent ni de l'angle actuel du volant.
+        /// </summary>
+        Quaternion WheelRest
+        {
+            get
+            {
+                Vector3 axis = wheel.forward;
+                if (view && view.view && Vector3.Dot(axis, view.view.transform.position - wheel.position) > 0) axis = -axis;
+                Vector3 right = Vector3.ProjectOnPlane(motor.transform.right, axis);
+                if (right.sqrMagnitude < 1e-4f) right = wheel.right;
+                return Quaternion.LookRotation(axis, Vector3.Cross(axis, right.normalized));
+            }
+        }
 
         Vector3 WheelLocal(Vector3 world) => Quaternion.Inverse(WheelRest) * (world - wheel.position);
 
@@ -434,7 +456,7 @@ namespace KartLab
             {
                 // Prise de jante : paume côté pilote, doigts vers l'extérieur qui s'enroulent autour de la jante.
                 Vector3 rim = wheel.TransformPoint(hand.rimOnWheel);
-                Vector3 axis = wheel.forward;   // perpendiculaire au volant, vers l'avant du kart
+                Vector3 axis = WheelRest * Vector3.forward;   // perpendiculaire au volant, en s'éloignant du pilote
                 Vector3 radial = Vector3.ProjectOnPlane(rim - wheel.position, axis);
                 radial = radial.sqrMagnitude > 1e-6f ? radial.normalized : wheel.up;
                 hand.root.SetPositionAndRotation(rim - axis * wheelPalmLift - radial * wheelPalmInset, Quaternion.LookRotation(radial, -axis));
@@ -469,7 +491,7 @@ namespace KartLab
                 glove.name = "Gant";
                 glove.transform.localPosition = gloveOffset;
                 glove.transform.localRotation = Quaternion.identity;
-                glove.transform.localScale = Vector3.one;
+                glove.transform.localScale = Vector3.one * gloveScale;
                 foreach (var c in glove.GetComponentsInChildren<Collider>(true)) Destroy(c);
                 foreach (var r in glove.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 root.gameObject.SetActive(false);
