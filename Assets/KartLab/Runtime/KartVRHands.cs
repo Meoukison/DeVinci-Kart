@@ -38,7 +38,16 @@ namespace KartLab
         [Tooltip("Mode test : en VR, le bouton X sans objet en réserve donne un objet au hasard (les circuits n'ont pas tous des boîtes à objets). À décocher pour une vraie course.")]
         public bool testItemOnX = true;
 
+        [Tooltip("Main sur le volant : distance (m) de la paume devant la jante, côté pilote.")]
+        public float wheelPalmLift = .045f;
+        [Tooltip("Main sur le volant : recul (m) de la paume vers le centre du volant, pour que les doigts passent sur la jante.")]
+        public float wheelPalmInset = .05f;
+
         [Header("Apparence")]
+        [Tooltip("Gants (Resources/VR/GantGauche et GantDroit). Repère : doigts +Z, dos de la main +Y, origine au centre de la paume.")]
+        public string leftGloveResource = "VR/GantGauche", rightGloveResource = "VR/GantDroit";
+        [Tooltip("Décalage du gant par rapport à la manette (repère du gant).")]
+        public Vector3 gloveOffset = new(0, 0, -.03f);
         public Color skinColor = new(.93f, .74f, .6f);
         public Color gloveColor = new(.13f, .13f, .15f);
 
@@ -428,7 +437,7 @@ namespace KartLab
                 Vector3 axis = wheel.forward;   // perpendiculaire au volant, vers l'avant du kart
                 Vector3 radial = Vector3.ProjectOnPlane(rim - wheel.position, axis);
                 radial = radial.sqrMagnitude > 1e-6f ? radial.normalized : wheel.up;
-                hand.root.SetPositionAndRotation(rim - axis * .03f - radial * .045f, Quaternion.LookRotation(radial, -axis));
+                hand.root.SetPositionAndRotation(rim - axis * wheelPalmLift - radial * wheelPalmInset, Quaternion.LookRotation(radial, -axis));
             }
             else
             {
@@ -451,6 +460,21 @@ namespace KartLab
             var root = new GameObject(hand.side < 0 ? "Main VR gauche" : "Main VR droite").transform;
             root.SetParent(motor.transform.parent, false);
             hand.root = root;
+            hand.fingerBases = new Transform[0];
+            // Gants du projet si présents, sinon mains simples en blocs.
+            var glovePrefab = Resources.Load<GameObject>(hand.side < 0 ? leftGloveResource : rightGloveResource);
+            if (glovePrefab)
+            {
+                var glove = Instantiate(glovePrefab, root, false);
+                glove.name = "Gant";
+                glove.transform.localPosition = gloveOffset;
+                glove.transform.localRotation = Quaternion.identity;
+                glove.transform.localScale = Vector3.one;
+                foreach (var c in glove.GetComponentsInChildren<Collider>(true)) Destroy(c);
+                foreach (var r in glove.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                root.gameObject.SetActive(false);
+                return;
+            }
             // Repère "grip" OpenXR : origine dans la paume, +Z vers l'avant de la manette.
             Part(root, glove, new Vector3(0, -.005f, -.01f), new Vector3(.08f, .028f, .095f), "Paume");
             Part(root, glove, new Vector3(0, -.005f, -.07f), new Vector3(.065f, .03f, .035f), "Poignet");

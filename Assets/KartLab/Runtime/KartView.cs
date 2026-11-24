@@ -11,6 +11,8 @@ namespace KartLab
         public GameObject cockpit;
         public GameObject exterior;
         public Vector3 seat = new(0, 1.22f, -.30f);
+        [Tooltip("En VR, avance (m) la tête vers le volant pour qu'il soit à portée de bras.")]
+        public float vrSeatForward = .16f;
         public bool thirdPerson = false;
         public float wheelDistance, seatHeight;
         public void Recenter(){calibrated=false;motor.input.Recalibrate();}
@@ -102,7 +104,7 @@ namespace KartLab
                         headYaw = Quaternion.Euler(0, q.eulerAngles.y, 0);
                         calibrated = true;
                     }
-                    trackingSpace.SetPositionAndRotation(motor.transform.TransformPoint(seat+Vector3.up*seatHeight) - motor.transform.rotation * Quaternion.Inverse(headYaw) * headOrigin,
+                    trackingSpace.SetPositionAndRotation(motor.transform.TransformPoint(seat+Vector3.up*seatHeight+Vector3.forward*vrSeatForward) - motor.transform.rotation * Quaternion.Inverse(headYaw) * headOrigin,
                         motor.transform.rotation * Quaternion.Inverse(headYaw));
                     view.transform.SetParent(trackingSpace, false);
                     view.transform.SetLocalPositionAndRotation(p, q);
