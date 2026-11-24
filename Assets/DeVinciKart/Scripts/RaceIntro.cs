@@ -75,6 +75,10 @@ namespace DeVinciKart
         AudioClip introClip, countdownClip, rouletteClip;
         readonly List<Shot> shots = new List<Shot>();
         bool skip, cinematic, wasCounting, wasRolling;
+        // VR : l'intro passe en plans fixes où l'on peut regarder autour de soi (pas de caméra qui vole).
+        bool vr, vrHeadSet;
+        Vector3 vrHeadOrigin;
+        Quaternion vrHeadYaw = Quaternion.identity;
         float fade, bars;
         string circuitName = "";
         GUIStyle nameStyle, subStyle, hintStyle;
@@ -173,8 +177,18 @@ namespace DeVinciKart
             mainCam = Camera.main;
             BuildShots();
 
-            // En VR, une caméra qui vole autour du circuit rend malade et le casque la remplacerait : on passe directement au départ.
-            if (shots.Count > 0 && mainCam && !UnityEngine.XR.XRSettings.isDeviceActive)
+            // Le casque démarre une à trois secondes après la scène : on l'attend pour choisir la bonne version de l'intro.
+            var xrSettings = UnityEngine.XR.Management.XRGeneralSettings.Instance;
+            var xrManager = xrSettings ? xrSettings.Manager : null;
+            if (xrManager && xrManager.activeLoader)
+            {
+                float until = Time.realtimeSinceStartup + 4f;
+                while (!UnityEngine.XR.XRSettings.isDeviceActive && Time.realtimeSinceStartup < until) yield return null;
+            }
+            vr = UnityEngine.XR.XRSettings.isDeviceActive;
+            vrHeadSet = false;
+
+            if (shots.Count > 0 && mainCam)
             {
                 cinematic = true;
                 var go = new GameObject("Camera_Cinematique");
@@ -193,8 +207,9 @@ namespace DeVinciKart
                     while (!skip && Time.time - t0 < shot.duration)
                     {
                         float u = (Time.time - t0) / shot.duration;
-                        Pose(shot, u, out var pos, out var look);
-                        introCam.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(look - pos, Vector3.up));
+                        // En VR, plan fixe (milieu du mouvement) : seule la tête bouge.
+                        Pose(shot, vr ? 0.5f : u, out var pos, out var look);
+                        PlaceIntroCamera(pos, look);
                         float edge = Mathf.Min(u * shot.duration, (1f - u) * shot.duration);
                         fade = 1f - Mathf.Clamp01(edge / 0.22f);     // petit fondu au noir à chaque coupe
                         bars = Mathf.MoveTowards(bars, 1f, Time.deltaTime * 2f);
@@ -203,8 +218,8 @@ namespace DeVinciKart
                     if (skip) break;
                 }
 
-                // retour vers la caméra du joueur
-                if (!skip)
+                // retour vers la caméra du joueur (en VR : simple coupe, pas de vol au-dessus du kart)
+                if (!skip && !vr)
                 {
                     fade = 0f;
                     Vector3 fromP = introCam.transform.position;
@@ -249,6 +264,32 @@ namespace DeVinciKart
             Active = false;
         }
 
+        /// <summary>Place la caméra de l'intro. En VR, elle suit la tête du joueur autour du point de vue du plan, horizon à plat.</summary>
+        void PlaceIntroCamera(Vector3 pos, Vector3 look)
+        {
+            Quaternion aim = Quaternion.LookRotation(look - pos, Vector3.up);
+            if (!vr) { introCam.transform.SetPositionAndRotation(pos, aim); return; }
+            Quaternion yaw = Quaternion.Euler(0f, aim.eulerAngles.y, 0f);
+            var head = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.Head);
+            if (!head.TryGetFeatureValue(UnityEngine.XR.CommonUsages.devicePosition, out Vector3 headPos) ||
+                !head.TryGetFeatureValue(UnityEngine.XR.CommonUsages.deviceRotation, out Quaternion headRot))
+            { introCam.transform.SetPositionAndRotation(pos, yaw); return; }
+            if (!vrHeadSet) { vrHeadOrigin = headPos; vrHeadYaw = Quaternion.Euler(0f, headRot.eulerAngles.y, 0f); vrHeadSet = true; }
+            Quaternion basis = yaw * Quaternion.Inverse(vrHeadYaw);
+            introCam.transform.SetPositionAndRotation(pos + basis * (headPos - vrHeadOrigin), basis * headRot);
+        }
+
+        /// <summary>A ou X sur les manettes : passer l'intro.</summary>
+        static bool VRSkipPressed()
+        {
+            foreach (var node in new[] { UnityEngine.XR.XRNode.LeftHand, UnityEngine.XR.XRNode.RightHand })
+            {
+                var device = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(node);
+                if (device.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primaryButton, out bool pressed) && pressed) return true;
+            }
+            return false;
+        }
+
         IEnumerator FadeOutMusic(float seconds)
         {
             float v = music.volume;
@@ -264,6 +305,7 @@ namespace DeVinciKart
                 if ((kb != null && (kb.enterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame || kb.escapeKey.wasPressedThisFrame)) ||
                     (gp != null && (gp.startButton.wasPressedThisFrame || gp.buttonSouth.wasPressedThisFrame)))
                     skip = true;
+                if (vr && VRSkipPressed()) skip = true;
                 if (motor) motor.driveLocked = true;
             }
 

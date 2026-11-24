@@ -358,9 +358,12 @@ namespace KartLab
         {
             if (!wheel) return .17f;
             float radius = 0;
-            foreach (var filter in wheel.GetComponentsInChildren<MeshFilter>(true))
+            // Seulement les maillages visibles : l'ancien volant caché sous le volant DeVinci fausserait la mesure.
+            foreach (var filter in wheel.GetComponentsInChildren<MeshFilter>(false))
             {
                 if (!filter.sharedMesh) continue;
+                var meshRenderer = filter.GetComponent<MeshRenderer>();
+                if (!meshRenderer || !meshRenderer.enabled) continue;
                 var b = filter.sharedMesh.bounds;
                 for (int n = 0; n < 8; n++)
                 {
@@ -369,8 +372,8 @@ namespace KartLab
                     radius = Mathf.Max(radius, Mathf.Abs(local.x), Mathf.Abs(local.y));
                 }
             }
-            // Une boîte englobante surestime un peu le cercle : on vise le milieu de la jante.
-            return radius > .05f ? Mathf.Clamp(radius * .92f, .1f, .3f) : .17f;
+            // La boîte englobante donne le bord extérieur : on vise le milieu de la jante.
+            return radius > .05f ? Mathf.Clamp(radius * .88f, .1f, .3f) : .17f;
         }
 
         // ------------------------------------------------------------------ visuels
@@ -413,9 +416,19 @@ namespace KartLab
             float trigger = hand.device.TryGetFeatureValue(CommonUsages.trigger, out float tr) ? tr : 0;
             hand.curl = Mathf.MoveTowards(hand.curl, targetCurl, Time.deltaTime * 8);
             if (hand.mode == Mode.Wheel && wheel)
-                hand.root.SetPositionAndRotation(wheel.TransformPoint(hand.rimOnWheel), hand.rotation);
+            {
+                // Prise de jante : paume côté pilote, doigts vers l'extérieur qui s'enroulent autour de la jante.
+                Vector3 rim = wheel.TransformPoint(hand.rimOnWheel);
+                Vector3 axis = wheel.forward;   // perpendiculaire au volant, vers l'avant du kart
+                Vector3 radial = Vector3.ProjectOnPlane(rim - wheel.position, axis);
+                radial = radial.sqrMagnitude > 1e-6f ? radial.normalized : wheel.up;
+                hand.root.SetPositionAndRotation(rim - axis * .03f - radial * .045f, Quaternion.LookRotation(radial, -axis));
+            }
             else
-                hand.root.SetPositionAndRotation(hand.position, hand.rotation);
+            {
+                // Repère « grip » OpenXR : doigts vers l'avant de la manette, paume tournée vers l'intérieur.
+                hand.root.SetPositionAndRotation(hand.position, hand.rotation * Quaternion.Euler(0, 0, -hand.side * 90));
+            }
             for (int n = 0; n < hand.fingerBases.Length; n++)
             {
                 // L'index suit aussi la gâchette.
