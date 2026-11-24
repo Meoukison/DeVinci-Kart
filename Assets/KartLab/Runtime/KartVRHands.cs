@@ -22,6 +22,10 @@ namespace KartLab
         public float wheelGrabMargin = .14f;
         [Tooltip("Distance (m) devant / derrière le plan du volant tolérée pour l'attraper.")]
         public float wheelDepthTolerance = .16f;
+        [Tooltip("Angle (degrés, 0 = 3 h, 90 = midi) où se pose la main gauche sur la jante. 150 = 10 h.")]
+        public float wheelLeftClock = 150f;
+        [Tooltip("Angle (degrés) où se pose la main droite sur la jante. 30 = 2 h.")]
+        public float wheelRightClock = 30f;
 
         [Header("Objets")]
         [Tooltip("Rayon (m) autour de l'objet du tableau de bord pour l'attraper.")]
@@ -208,8 +212,10 @@ namespace KartLab
             if (wheel && NearWheel(hand.position, out _))
             {
                 hand.mode = Mode.Wheel;
-                Vector3 rim = RimPoint(hand.position);
-                hand.rimOnWheel = wheel.InverseTransformPoint(rim);
+                // Position de conduite classique « 10 h 10 » : main gauche à 10 h, main droite à 2 h,
+                // sur la jante et dans le repère du volant (les mains tournent avec lui).
+                float clock = (hand.side < 0 ? wheelLeftClock : wheelRightClock) * Mathf.Deg2Rad;
+                hand.rimOnWheel = new Vector3(Mathf.Cos(clock), Mathf.Sin(clock), 0) * wheelRadius;
                 ReanchorWheel();
                 Pulse(hand, .25f, .05f);
                 return;
