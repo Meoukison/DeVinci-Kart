@@ -38,10 +38,12 @@ namespace KartLab
         [Tooltip("Mode test : en VR, le bouton X sans objet en réserve donne un objet au hasard (les circuits n'ont pas tous des boîtes à objets). À décocher pour une vraie course.")]
         public bool testItemOnX = true;
 
-        [Tooltip("Main sur le volant : distance (m) de la paume devant la jante, côté pilote.")]
-        public float wheelPalmLift = .045f;
-        [Tooltip("Main sur le volant : recul (m) de la paume vers le centre du volant, pour que les doigts passent sur la jante.")]
-        public float wheelPalmInset = .05f;
+        [Tooltip("Main sur le volant : écart (m) entre le centre de la paume et l'axe de la jante (épaisseur de la main + de la jante).")]
+        public float wheelPalmLift = .035f;
+        [Tooltip("Main sur le volant : part des doigts dirigée vers l'extérieur du volant.")]
+        public float wheelFingerOut = .6f;
+        [Tooltip("Main sur le volant : part des doigts dirigée vers l'avant (ils passent par-dessus la jante).")]
+        public float wheelFingerForward = .8f;
 
         [Header("Apparence")]
         [Tooltip("Gants (Resources/VR/GantGauche et GantDroit). Repère : doigts +Z, dos de la main +Y, origine au centre de la paume.")]
@@ -459,7 +461,11 @@ namespace KartLab
                 Vector3 axis = WheelRest * Vector3.forward;   // perpendiculaire au volant, en s'éloignant du pilote
                 Vector3 radial = Vector3.ProjectOnPlane(rim - wheel.position, axis);
                 radial = radial.sqrMagnitude > 1e-6f ? radial.normalized : wheel.up;
-                hand.root.SetPositionAndRotation(rim - axis * wheelPalmLift - radial * wheelPalmInset, Quaternion.LookRotation(radial, -axis));
+                // Doigts : vers l'extérieur et vers l'avant, pour envelopper la jante.
+                // Dos de la main : vers le pilote et vers l'extérieur. La paume repose sur la jante.
+                Vector3 fingers = (radial * wheelFingerOut + axis * wheelFingerForward).normalized;
+                Vector3 back = (radial * wheelFingerForward - axis * wheelFingerOut).normalized;
+                hand.root.SetPositionAndRotation(rim + back * wheelPalmLift, Quaternion.LookRotation(fingers, back));
             }
             else
             {
