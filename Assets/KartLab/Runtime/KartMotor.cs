@@ -22,6 +22,7 @@ namespace KartLab
         [Tooltip("Marge (m) au-delà de la demi-largeur de la route avant de commencer à ralentir, puis distance sur laquelle le ralentissement s'installe.")] public float offTrackMargin = 1.5f, offTrackBlend = 3f;
         public bool OffTrack => offTrackFactor < .99f;
         public bool assistedDriving=true;
+        [Tooltip("Temps (s) d'appui sur le frein, kart arrêté, avant de reculer. En VR la gâchette gauche recule presque tout de suite.")] public float reverseDelay=.5f, vrReverseDelay=.12f;
         [HideInInspector] public bool driveLocked;
         [Tooltip("En dessous de cette hauteur, le kart est considéré tombé et remis sur la piste.")] public float fallResetY = -6f;
         public float SlipSpeed {get;private set;}
@@ -137,7 +138,7 @@ namespace KartLab
                 {
                     if (Mathf.Abs(speed) < .3f || speed < 0) reverseHold += Time.fixedDeltaTime;
                     else reverseHold = 0;
-                    speed = reverseHold > .5f && i.throttle < .1f
+                    speed = reverseHold > (input && input.XRActive ? vrReverseDelay : reverseDelay) && i.throttle < .1f
                         ? Mathf.MoveTowards(speed, -reverseSpeed * i.brake, acceleration * Time.fixedDeltaTime)
                         : Mathf.MoveTowards(speed, 0, braking * i.brake * Time.fixedDeltaTime);
                 }

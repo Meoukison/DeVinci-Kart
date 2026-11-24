@@ -173,7 +173,8 @@ namespace DeVinciKart
             mainCam = Camera.main;
             BuildShots();
 
-            if (shots.Count > 0 && mainCam)
+            // En VR, une caméra qui vole autour du circuit rend malade et le casque la remplacerait : on passe directement au départ.
+            if (shots.Count > 0 && mainCam && !UnityEngine.XR.XRSettings.isDeviceActive)
             {
                 cinematic = true;
                 var go = new GameObject("Camera_Cinematique");

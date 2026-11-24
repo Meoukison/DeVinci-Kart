@@ -17,12 +17,16 @@ namespace KartLab
         public Transform column, exteriorColumn, exteriorWheel;
         public float columnLength;
         public Vector3 wheelPosition=new(0,.771f,.321f);
+        /// <summary>Vrai quand une main VR tient l'objet : on le cache sur le tableau de bord.</summary>
+        [System.NonSerialized] public bool itemInHand;
         float steeringAngle, roll;
         void LateUpdate()
         {
             if(!motor || !view)return;
             float dt=Time.deltaTime;
-            steeringAngle=Mathf.Lerp(steeringAngle,-motor.Steering*85,1-Mathf.Exp(-12*dt));
+            // En VR, le volant tourne d'autant que les mains (plage de braquage réglable).
+            float lockDegrees=motor.input&&motor.input.XRActive?motor.input.wheelRange:85;
+            steeringAngle=Mathf.Lerp(steeringAngle,-motor.Steering*lockDegrees,1-Mathf.Exp(-12*dt));
             if(wheel) {wheel.localPosition=wheelPosition+Vector3.forward*view.wheelDistance;wheel.localRotation=Quaternion.Euler(45,0,0)*Quaternion.Euler(0,0,steeringAngle);}
             if(wheel&&exteriorWheel){exteriorWheel.localPosition=wheel.localPosition;exteriorWheel.localRotation=wheel.localRotation;}
             UpdateColumn(column);UpdateColumn(exteriorColumn);
@@ -36,7 +40,7 @@ namespace KartLab
             if(itemText)itemText.text=inv.Rolling?"ACQUIRING...":inv.Held==ItemKind.None?"APEX  /  07":KartInventory.Name(inv.Held)+(inv.Charges>1?" ×"+inv.Charges:"");
             for(int n=0;n<revLights.Length;n++)if(revLights[n])
             {float value=motor.Drifting?motor.Charge/2.1f:motor.Speed/motor.topSpeed;revLights[n].color=value>(n+.5f)/revLights.Length?(motor.Drifting?KartEffects.TierColor(motor.DriftTier):n>6?new Color(1,.25f,.09f):new Color(.3f,1,.75f)):new Color(.08f,.13f,.16f);}
-            for(int n=1;n<itemModels.Length;n++)if(itemModels[n])itemModels[n].SetActive(!inv.Rolling&&(int)inv.Held==n);
+            for(int n=1;n<itemModels.Length;n++)if(itemModels[n])itemModels[n].SetActive(!inv.Rolling&&!itemInHand&&(int)inv.Held==n);
             if(heldMount)heldMount.localRotation=Quaternion.Euler(0,Time.time*35,0);
         }
         void UpdateColumn(Transform shaft)

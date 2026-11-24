@@ -26,6 +26,10 @@ namespace KartLab
         public Vector3 leftPosition, rightPosition;
         public Quaternion leftRotation, rightRotation;
         public bool leftTracked, rightTracked;
+        /// <summary>Mains VR (volant à une ou deux mains). Renseigné par KartVRHands.</summary>
+        [System.NonSerialized] public KartVRHands hands;
+        [Tooltip("En VR, en dessous de cette valeur la gâchette est ignorée.")]
+        public float triggerDeadzone = .06f;
         float neutral, steering;
         bool wasHeld;
         Quaternion wheelHeading=Quaternion.identity;
@@ -48,22 +52,34 @@ namespace KartLab
                 XRDevice r = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
                 leftTracked = ReadPose(l, out leftPosition, out leftRotation);
                 rightTracked = ReadPose(r, out rightPosition, out rightRotation);
-                bool grips = Button(l, CommonUsages.gripButton) && Button(r, CommonUsages.gripButton);
-                WheelHeld = leftTracked && rightTracked && grips && Vector3.Distance(leftPosition, rightPosition) > .12f;
                 float target = 0;
-                if (WheelHeld)
+                bool useHands = hands && hands.isActiveAndEnabled;
+                if (useHands)
+                {
+                    // Une ou deux mains posées sur le volant : l'angle vient directement du volant.
+                    WheelHeld = hands.OnWheel;
+                    if (WheelHeld) target = hands.Steering;
+                }
+                else
+                {
+                    bool grips = Button(l, CommonUsages.gripButton) && Button(r, CommonUsages.gripButton);
+                    WheelHeld = leftTracked && rightTracked && grips && Vector3.Distance(leftPosition, rightPosition) > .12f;
+                }
+                if (WheelHeld && !useHands)
                 {
                     if(!wasHeld)
                     {var head=InputDevices.GetDeviceAtXRNode(XRNode.Head);if(head.TryGetFeatureValue(CommonUsages.deviceRotation,out Quaternion heading))wheelHeading=Quaternion.Euler(0,heading.eulerAngles.y,0);}
                     float angle = WheelAngle(Quaternion.Inverse(wheelHeading)*leftPosition, Quaternion.Inverse(wheelHeading)*rightPosition);
                     if (!wasHeld) neutral = angle;
                     target = Mathf.Clamp(-Mathf.DeltaAngle(neutral, angle) / wheelRange, -1, 1);
-                    input.throttle = Axis(r, CommonUsages.trigger);
                 }
-                // Release either grip / lose tracking: remove throttle and gently return steering.
-                steering = Mathf.Lerp(steering, target, 1 - Mathf.Exp(-steeringSmoothing * Time.unscaledDeltaTime));
+                // Gâchette droite : accélérer. Gâchette gauche : freiner puis reculer.
+                input.throttle = rightTracked ? Trigger(r) : 0;
+                // Lâcher le volant ou perdre le suivi : le braquage revient doucement au centre.
+                float smoothing = WheelHeld && useHands ? steeringSmoothing * 2.5f : steeringSmoothing;
+                steering = Mathf.Lerp(steering, target, 1 - Mathf.Exp(-smoothing * Time.unscaledDeltaTime));
                 input.steering = steering;
-                input.brake = leftTracked ? Axis(l, CommonUsages.trigger) : 0;
+                input.brake = leftTracked ? Trigger(l) : 0;
                 input.skill = rightTracked && Button(r, CommonUsages.primaryButton);
                 input.use = leftTracked && Button(l, CommonUsages.primaryButton);
                 input.backward=l.TryGetFeatureValue(CommonUsages.primary2DAxis,out Vector2 stick)&&stick.y<-.5f;
@@ -94,11 +110,18 @@ namespace KartLab
             Current = input;
         }
 
+        float Trigger(XRDevice d)
+        {
+            float v = Axis(d, CommonUsages.trigger);
+            return v < triggerDeadzone ? 0 : Mathf.InverseLerp(triggerDeadzone, 1, v);
+        }
         static bool ReadPose(XRDevice d, out Vector3 p, out Quaternion q)
         {
             bool a = d.TryGetFeatureValue(CommonUsages.devicePosition, out p);
             bool b = d.TryGetFeatureValue(CommonUsages.deviceRotation, out q);
-            return d.isValid && a && b && Button(d, CommonUsages.isTracked);
+            // Certains runtimes OpenXR n'exposent pas isTracked : on ne l'exige que s'il existe.
+            bool tracked = !d.TryGetFeatureValue(CommonUsages.isTracked, out bool t) || t;
+            return d.isValid && a && b && tracked;
         }
         static bool Button(XRDevice d, InputFeatureUsage<bool> feature) => d.TryGetFeatureValue(feature, out bool v) && v;
         static float Axis(XRDevice d, InputFeatureUsage<float> feature) => d.TryGetFeatureValue(feature, out float v) ? v : 0;

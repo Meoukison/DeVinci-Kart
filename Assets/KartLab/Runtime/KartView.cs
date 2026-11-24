@@ -33,6 +33,9 @@ namespace KartLab
         void Start()
         {
             view.nearClipPlane = .04f;
+            // Mains VR : volant à une ou deux mains, objets à attraper et lancer (kart du joueur uniquement).
+            if (!motor.input.useExternalInput && !GetComponent<KartVRHands>())
+                gameObject.AddComponent<KartVRHands>().Init(this);
             if(!motor.input.useExternalInput){motor.assistedDriving=PlayerPrefs.GetInt("KartAssist",1)==1;seatHeight=PlayerPrefs.GetFloat("KartSeat",0);wheelDistance=PlayerPrefs.GetFloat("KartWheelDistance",0);motor.input.wheelRange=PlayerPrefs.GetFloat("KartWheelRange",65);comfortVignette=PlayerPrefs.GetInt("KartComfort",1)==1;}
             fadeQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
             fadeQuad.name = "Reset fade";
@@ -89,7 +92,7 @@ namespace KartLab
             {
                 var head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
                 bool tracked = head.TryGetFeatureValue(CommonUsages.devicePosition, out Vector3 p)
-                    && head.TryGetFeatureValue(CommonUsages.isTracked, out bool valid) && valid;
+                    && (!head.TryGetFeatureValue(CommonUsages.isTracked, out bool valid) || valid);
                 head.TryGetFeatureValue(CommonUsages.deviceRotation, out Quaternion q);
                 if (tracked)
                 {

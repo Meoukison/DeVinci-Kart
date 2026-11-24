@@ -66,9 +66,48 @@ namespace KartLab
                     while (traps.Count > 2) { var old = traps.Dequeue(); if (old) Destroy(old); }
                     break;
             }
+            Consume(); return true;
+        }
+        void Consume()
+        {
             motor.Notify("USED " + Name(Held));
             Charges--; if(Charges<=0)Held = ItemKind.None;
-            nextUse = Time.time + useCooldown; return true;
+            nextUse = Time.time + useCooldown;
+        }
+        /// <summary>
+        /// Lancer à la main (VR) : la carapace / la fleur partent dans la direction du geste,
+        /// la banane tombe là où on la jette. Champignon et étoile s'activent au lâcher.
+        /// </summary>
+        public bool Throw(Vector3 origin, Vector3 velocity)
+        {
+            if (Held == ItemKind.None || Rolling || Time.time < nextUse || !motor || motor.Resetting) return false;
+            if (Held == ItemKind.Mushroom || Held == ItemKind.Star) return Use();
+            if (Held == ItemKind.GreenShell && !boltPrefab || Held == ItemKind.Banana && !trapPrefab || Held==ItemKind.IceFlower&&!icePrefab) return false;
+            Vector3 kartVelocity = motor.Body ? motor.Body.linearVelocity : Vector3.zero;
+            Vector3 relative = velocity - kartVelocity;
+            Vector3 flat = Vector3.ProjectOnPlane(relative, Vector3.up);
+            bool tossed = flat.magnitude > .8f;
+            Vector3 direction = tossed ? flat.normalized : transform.forward;
+            if (Held == ItemKind.Banana)
+            {
+                // Un simple lâcher la pose derrière le kart, comme avant.
+                Vector3 landing = tossed ? origin + flat * .35f : transform.position - transform.forward * 1.8f;
+                Vector3 ground = landing;
+                float best = float.MaxValue;
+                foreach (var hit in Physics.RaycastAll(landing + Vector3.up * 3, Vector3.down, 12, ~0, QueryTriggerInteraction.Ignore))
+                    if (hit.distance < best && !hit.collider.GetComponentInParent<KartMotor>()) { best = hit.distance; ground = hit.point; }
+                if (best == float.MaxValue) ground.y = transform.position.y;
+                var trap = Instantiate(trapPrefab, ground + Vector3.up * .04f, Quaternion.LookRotation(direction));
+                traps.Enqueue(trap);
+                while (traps.Count > 2) { var old = traps.Dequeue(); if (old) Destroy(old); }
+            }
+            else
+            {
+                Vector3 start = new Vector3(origin.x, transform.position.y + .45f, origin.z) + direction * .6f;
+                var bolt = Instantiate(Held==ItemKind.IceFlower?icePrefab:boltPrefab, start, Quaternion.LookRotation(direction));
+                bolt.GetComponent<KartProjectile>().Launch(motor);
+            }
+            Consume(); return true;
         }
     }
 }
