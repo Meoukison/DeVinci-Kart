@@ -369,13 +369,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::DeVinciKart.TrackMenu
   scenes:
   - Piste_AncienCampus_NouveauCampus
-  - Piste_CitySlicker
   titles:
   - "1 \xB7 Campus \u2192 Campus"
-  - "2 \xB7 City Slicker DeVinci"
   descriptions:
   - "Sprint : du P\xF4le L\xE9onard de Vinci au Campus du Parc, en passant sous la Grande Arche."
-  - 'Circuit City Slicker en 3 tours : ponts, parc, rond-point de l''Ange, avec la Grande Arche, le Pouce et les deux campus.'
 --- !u!4 &1471631415
 Transform:
   m_ObjectHideFlags: 0

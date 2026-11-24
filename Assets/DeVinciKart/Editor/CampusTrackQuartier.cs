@@ -9,11 +9,9 @@ using UnityEngine.Rendering;
 namespace DeVinciKart.EditorTools
 {
     /// <summary>
-    /// Piste 2 « City Slicker DeVinci » : le niveau 3D Assets/CitySlicker (scene.gltf) transformé en circuit fermé de 3 tours (~980 m / tour).
-    /// Départ sur la grande avenue Est (portique d'origine), avenue Nord, descente dans le parc (sous les ponts), épingle du bas,
-    /// remontée, grand pont Ouest, tour du rond-point de l'Ange (la statue Garfield est remplacée) puis retour sur la ligne.
-    /// Grande Arche, Pouce géant, ancien et nouveau campus sont posés autour du niveau.
-    /// Menu : DeVinci Kart > Générer la piste 2 : City Slicker (3 tours). La piste 1 n'est pas modifiée.
+    /// Outils partagés par la piste Campus → Campus pour le quartier « rond-point de l'Ange » tiré du modèle
+    /// City Slicker (Assets/CitySlicker/module_ange_parc.gltf) : préparation du niveau, hauteurs, placements.
+    /// Le circuit City Slicker autonome a été retiré ; seules les fonctions utilisées par la piste Campus restent utiles.
     /// Modèle « city slicker » par amogusstrikesback2 (Sketchfab), licence CC-BY-4.0.
     /// </summary>
     public static partial class CampusTrackGenerator
@@ -52,110 +50,6 @@ namespace DeVinciKart.EditorTools
         static readonly Vector3 CSArch = new Vector3(-20f, 0f, 330f);          // dans l'axe de l'avenue de départ
         static readonly Vector3 CSOldCampus = new Vector3(-165f, 0f, 22f);     // grande place libre sous la diagonale, face à la descente
         static readonly Vector3 CSNewCampus = new Vector3(110f, 0f, 320f);     // au nord, à côté de la Grande Arche : en face sur la ligne droite de départ
-
-        [MenuItem("DeVinci Kart/Générer la piste 2 : City Slicker (3 tours)")]
-        public static void GenerateCitySlicker()
-        {
-            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
-            Warnings.Clear();
-            M.Clear();
-            try
-            {
-                EditorUtility.DisplayProgressBar("City Slicker", "Import du modèle…", 0.05f);
-                AssetDatabase.Refresh();
-                var levelAsset = AssetDatabase.LoadAssetAtPath<GameObject>(CSModelPath);
-                if (levelAsset == null)
-                {
-                    AssetDatabase.ImportAsset(CSModelPath, ImportAssetOptions.ForceUpdate);
-                    levelAsset = AssetDatabase.LoadAssetAtPath<GameObject>(CSModelPath);
-                }
-                if (levelAsset == null)
-                {
-                    EditorUtility.ClearProgressBar();
-                    EditorUtility.DisplayDialog("DeVinci Kart", "Impossible de charger " + CSModelPath + " (glTFast doit être installé et le fichier importé).", "OK");
-                    return;
-                }
-
-                EnsureFolders();
-                if (!AssetDatabase.IsValidFolder(GenFolder + "/MeshesCitySlicker")) AssetDatabase.CreateFolder(GenFolder, "MeshesCitySlicker");
-                GrabPrimitiveMeshes();
-                font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-                hallL2W = Matrix4x4.TRS(new Vector3(1e6f, 0f, 1e6f), Quaternion.identity, Vector3.one); hallW2L = hallL2W.inverse;
-                bridgeL2W = Matrix4x4.TRS(new Vector3(-1e6f, 0f, 1e6f), Quaternion.identity, Vector3.one); bridgeW2L = bridgeL2W.inverse;
-                CreateMaterials();
-                CreateExtraMaterials();
-                EnsureKartLabSetup();
-
-                var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
-                var root = new GameObject("Piste_CitySlicker").transform;
-
-                EditorUtility.DisplayProgressBar("City Slicker", "Niveau, collisions…", 0.15f);
-                var level = (GameObject)PrefabUtility.InstantiatePrefab(levelAsset);
-                if (PrefabUtility.IsPartOfPrefabInstance(level))
-                    PrefabUtility.UnpackPrefabInstance(level, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
-                level.name = "CitySlicker (CC-BY amogusstrikesback2)";
-                level.transform.SetParent(root, false);
-                foreach (var t in level.GetComponentsInChildren<Transform>(true)) { t.gameObject.layer = 0; t.gameObject.isStatic = true; }
-                foreach (var l in level.GetComponentsInChildren<Light>(true)) Object.DestroyImmediate(l.gameObject);
-                foreach (var c in level.GetComponentsInChildren<Camera>(true)) Object.DestroyImmediate(c.gameObject);
-                int colliders = PrepareCitySlicker(level);
-                Physics.SyncTransforms();
-
-                EditorUtility.DisplayProgressBar("City Slicker", "Tracé du circuit…", 0.35f);
-                var path = BuildClosedPath(CSControl, Step);
-                int missed = SnapPathToLevel(path);
-                if (missed > path.Count / 20) Warnings.Add($"{missed} points du tracé n'ont pas trouvé la route (orientation du modèle ?)");
-                ResetProps(path);
-                var trackGO = new GameObject("TrackPath");
-                trackGO.transform.SetParent(root, false);
-                var tp = trackGO.AddComponent<TrackPath>();
-                tp.points = path.p.ToArray(); tp.forwards = path.fwd.ToArray(); tp.length = path.length;
-                int finishIdx = path.Nearest(new Vector3(0f, 0f, 1.75f));   // portique de départ d'origine
-
-                EditorUtility.DisplayProgressBar("City Slicker", "Monuments…", 0.5f);
-                PlaceCSLandmarks(root);
-                BuildCSOuterGround(root);
-
-                EditorUtility.DisplayProgressBar("City Slicker", "Objets, boosts…", 0.65f);
-                BuildCSItems(path, root);
-                SetupCameraAndLighting();
-
-                EditorUtility.DisplayProgressBar("City Slicker", "Kart, tours, checkpoints…", 0.85f);
-                var route = BuildTrackRoute(path, root);
-                route.closed = true;
-                route.roadHalfWidth = 11f;   // les rues du niveau font 15 à 25 m de large
-                BuildKartLabCheckpoints(path, root);
-                var kart = PlaceCityKart(path, finishIdx, route);
-                if (kart != null)
-                {
-                    var hud = kart.GetComponentInChildren<KartHUD>(true);
-                    if (hud != null) hud.CourseName = "CITY SLICKER / " + CityLaps + " TOURS";
-                    var km = kart.GetComponent<KartMotor>();
-                    if (km != null) km.fallResetY = -25f;   // le parc est à -7 m sous la ville
-                }
-                BuildCSLapSystem(path, finishIdx, root, kart);
-                BuildMinimap(root, path, null, Vector3.right, "CitySlicker", true, finishIdx);
-
-                // crédits CC-BY (obligatoires)
-                var credit = Text3D(root, "Circuit : " + CSCredit, new Vector3(14f, 6f, 40f), Quaternion.identity, 0.35f, Color.white);
-                credit.name = "Credits_CC-BY";
-
-                EditorSceneManager.SaveScene(scene, CityScenePath);
-                BuildMenuSceneInternal();
-                ConfigureBuildScenes();
-                EditorSceneManager.OpenScene(CityScenePath);
-
-                string msg = $"Piste 2 « City Slicker » générée : {path.length:0} m par tour, {CityLaps} tours, {colliders} surfaces solides.\n" +
-                             $"Scène : {CityScenePath}\nLe menu « Menu_Choix_Circuit » permet de choisir entre les 2 circuits (touches 1 / 2).";
-                if (Warnings.Count > 0) msg += "\n\nAttention :\n- " + string.Join("\n- ", Warnings.Distinct());
-                EditorUtility.ClearProgressBar();
-                EditorUtility.DisplayDialog("DeVinci Kart", msg, "OK");
-            }
-            finally
-            {
-                EditorUtility.ClearProgressBar();
-            }
-        }
 
         static bool NameHas(string name, string[] keys)
         {

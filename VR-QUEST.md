@@ -25,7 +25,7 @@ Le test se fait directement depuis Unity avec **Play**, avec le Quest relié au 
 
 ## 3. Lancer
 
-1. Ouvrir directement un circuit : `Assets/Scenes/Piste_CitySlicker.unity`
+1. Ouvrir directement un circuit : `Assets/Scenes/Piste_AncienCampus_NouveauCampus.unity` (Campus → Campus)
    (le menu de choix de circuit est une interface écran, il n'est pas visible dans le casque).
 2. Casque sur la tête, assis comme dans un kart, cliquer **Play**.
 3. La cinématique d'intro est sautée en VR (une caméra qui vole donne mal au cœur) :
