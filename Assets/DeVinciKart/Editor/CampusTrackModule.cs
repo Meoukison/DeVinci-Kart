@@ -259,6 +259,9 @@ namespace DeVinciKart.EditorTools
                     float yb = low - 0.8f;
                     w.Quad(new Vector3(p0.x, yb, p0.y), new Vector3(p1.x, yb, p1.y), new Vector3(p1.x, 0f, p1.y), new Vector3(p0.x, 0f, p0.y),
                         new Vector2(t / 4f, yb / 4f), new Vector2(t1 / 4f, yb / 4f), new Vector2(t1 / 4f, 0f), new Vector2(t / 4f, 0f), new Vector3(inward.x, 0f, inward.y));
+                    // Face arrière : le quartier est posé en miroir, une face simple pouvait être invisible depuis la piste (mur invisible).
+                    w.Quad(new Vector3(p0.x, 0f, p0.y), new Vector3(p1.x, 0f, p1.y), new Vector3(p1.x, yb, p1.y), new Vector3(p0.x, yb, p0.y),
+                        new Vector2(t / 4f, 0f), new Vector2(t1 / 4f, 0f), new Vector2(t1 / 4f, yb / 4f), new Vector2(t / 4f, yb / 4f), new Vector3(-inward.x, 0f, -inward.y));
                     count++;
                 }
             }

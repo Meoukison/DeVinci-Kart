@@ -15,6 +15,9 @@ namespace KartLab
         public float vrSeatForward = .16f;
         [Tooltip("En VR, lissage de la hauteur de la tête (plus petit = plus doux). Gomme les secousses de la route.")]
         public float vrHeightSmoothing = 10f;
+        [Tooltip("En VR, résolution de rendu (1 = native). Plus bas = plus fluide, évite les écrans blancs quand on tourne vite la tête.")]
+        [Range(.5f,1.2f)] public float vrRenderScale = .8f;
+        bool renderScaleApplied;
         float smoothSeatY;
         bool seatSmoothed;
         float previousSpeed, accelerationBlend;
@@ -47,7 +50,7 @@ namespace KartLab
             {
                 // Version 2 des réglages : volant VR moins nerveux (120°) et vignette de confort réactivée.
                 if(PlayerPrefs.GetInt("KartPrefsVersion",0)<2){PlayerPrefs.SetFloat("KartWheelRange",120);PlayerPrefs.SetInt("KartComfort",1);PlayerPrefs.SetInt("KartPrefsVersion",2);PlayerPrefs.Save();}
-                motor.assistedDriving=PlayerPrefs.GetInt("KartAssist",1)==1;seatHeight=PlayerPrefs.GetFloat("KartSeat",0);wheelDistance=PlayerPrefs.GetFloat("KartWheelDistance",0);motor.input.wheelRange=PlayerPrefs.GetFloat("KartWheelRange",120);comfortVignette=PlayerPrefs.GetInt("KartComfort",1)==1;
+                motor.assistedDriving=PlayerPrefs.GetInt("KartAssist",1)==1;seatHeight=0;wheelDistance=0;   // siège verrouillémotor.input.wheelRange=PlayerPrefs.GetFloat("KartWheelRange",120);comfortVignette=PlayerPrefs.GetInt("KartComfort",1)==1;
             }
             fadeQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
             fadeQuad.name = "Reset fade";
@@ -85,7 +88,8 @@ namespace KartLab
             if (i.pause && !oldPause){Time.timeScale = Time.timeScale == 0 ? 1 : 0;if(Time.timeScale>0)SavePreferences();}
             if(motor.input.XRActive&&Time.timeScale==0)
             {
-                if(i.use&&!oldMenuUse)vrSetting=(vrSetting+1)%6;
+                // Siège verrouillé : pas de réglage de hauteur ni de profondeur (2 et 3), ils décalaient le volant par rapport aux mains.
+                if(i.use&&!oldMenuUse){vrSetting=(vrSetting+1)%6;if(vrSetting==2||vrSetting==3)vrSetting=4;}
                 float change=(i.throttle-i.brake)*Time.unscaledDeltaTime;
                 if(vrSetting==0&&i.skill&&!oldMenuSkill)motor.assistedDriving=!motor.assistedDriving;
                 if(vrSetting==1)motor.input.wheelRange=Mathf.Clamp(motor.input.wheelRange+change*40,60,180);
@@ -100,6 +104,7 @@ namespace KartLab
         void LateUpdate()
         {
             bool xr = motor.input.XRActive;
+            if (xr && !renderScaleApplied) { XRSettings.eyeTextureResolutionScale = vrRenderScale; renderScaleApplied = true; }
             if (xr)
             {
                 var head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
