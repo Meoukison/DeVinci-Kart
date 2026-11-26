@@ -1,4 +1,6 @@
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.XR;
 
 namespace KartLab
@@ -18,6 +20,25 @@ namespace KartLab
         [Tooltip("En VR, résolution de rendu (1 = native). Plus bas = plus fluide, évite les écrans blancs quand on tourne vite la tête.")]
         [Range(.5f,1.2f)] public float vrRenderScale = .8f;
         bool renderScaleApplied;
+        [Tooltip("Profil de rendu allégé utilisé uniquement en VR (Resources/VR/VR_RPAsset) : ombres réduites, sans SSAO ni HDR.")]
+        public string vrPipelineResource = "VR/VR_RPAsset";
+        RenderPipelineAsset previousPipeline;
+        bool pipelineSwapped;
+        void ApplyVRPerformance()
+        {
+            XRSettings.eyeTextureResolutionScale = vrRenderScale;
+            var vrAsset = Resources.Load<RenderPipelineAsset>(vrPipelineResource);
+            if (vrAsset) { previousPipeline = QualitySettings.renderPipeline; QualitySettings.renderPipeline = vrAsset; pipelineSwapped = true; }
+            // Pas de post-traitements dans le casque (flou de mouvement, grain, etc. donnent la nausée et coûtent cher).
+            var cameraData = view.GetComponent<UniversalAdditionalCameraData>();
+            if (cameraData) { cameraData.renderPostProcessing = false; cameraData.renderShadows = true; }
+            view.allowHDR = false;
+        }
+        void RestorePipeline()
+        {
+            if (pipelineSwapped) { QualitySettings.renderPipeline = previousPipeline; pipelineSwapped = false; }
+        }
+        void OnApplicationQuit() => RestorePipeline();
         float smoothSeatY;
         bool seatSmoothed;
         float previousSpeed, accelerationBlend;
@@ -104,7 +125,7 @@ namespace KartLab
         void LateUpdate()
         {
             bool xr = motor.input.XRActive;
-            if (xr && !renderScaleApplied) { XRSettings.eyeTextureResolutionScale = vrRenderScale; renderScaleApplied = true; }
+            if (xr && !renderScaleApplied) { ApplyVRPerformance(); renderScaleApplied = true; }
             if (xr)
             {
                 var head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
@@ -167,6 +188,7 @@ namespace KartLab
             if (vignetteQuad) vignetteQuad.SetActive(xr && comfortVignette && motor.Speed > 3 && (Mathf.Abs(motor.input.Current.steering) > .2f || motor.Boosted || accelerationBlend > 3f || motor.Drifting));
         }
         void OnDestroy()
-        { Time.timeScale = 1; if (fadeMaterial) Destroy(fadeMaterial); if(vignetteMaterial)Destroy(vignetteMaterial);if(vignetteTexture)Destroy(vignetteTexture); }
+        {
+            RestorePipeline(); Time.timeScale = 1; if (fadeMaterial) Destroy(fadeMaterial); if(vignetteMaterial)Destroy(vignetteMaterial);if(vignetteTexture)Destroy(vignetteTexture); }
     }
 }

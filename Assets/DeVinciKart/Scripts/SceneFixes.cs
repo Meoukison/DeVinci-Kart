@@ -7,9 +7,13 @@ namespace DeVinciKart
     /// Correctifs appliqués au chargement d'un circuit, sans régénérer la scène.
     /// - Murs de bordure du quartier de l'Ange : faces simples posées en miroir, donc invisibles depuis la piste
     ///   alors que leur collision bloque (« murs invisibles »). On leur ajoute la face arrière.
+    /// - Immeubles du quartier de l'Ange : découpés en bordure du modèle (murs manquants, fenêtres qui flottent,
+    ///   clignotements). On les retire : affichage et collision des maillages de la matière « t_city_buidings1 ».
     /// </summary>
     public static class SceneFixes
     {
+        const string QuarterPrefix = "Quartier_CitySlicker";
+        const string BuildingMaterial = "t_city_buidings1";
         static readonly string[] DoubleSidedObjects = { "Murs_Bordure_Quartier" };
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -26,8 +30,28 @@ namespace DeVinciKart
         {
             if (!scene.IsValid()) return;
             foreach (var root in scene.GetRootGameObjects())
+            {
                 foreach (var t in root.GetComponentsInChildren<Transform>(true))
+                {
                     if (System.Array.IndexOf(DoubleSidedObjects, t.name) >= 0) AddBackFaces(t.gameObject);
+                    if (t.name.StartsWith(QuarterPrefix)) RemoveBuildings(t);
+                }
+            }
+        }
+
+        static void RemoveBuildings(Transform quarter)
+        {
+            int removed = 0;
+            foreach (var r in quarter.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                bool building = false;
+                foreach (var m in r.sharedMaterials) if (m && m.name.StartsWith(BuildingMaterial)) { building = true; break; }
+                if (!building || !r.enabled) continue;
+                r.enabled = false;
+                foreach (var c in r.GetComponents<Collider>()) c.enabled = false;
+                removed++;
+            }
+            if (removed > 0) Debug.Log($"[DeVinci Kart] {removed} morceaux d'immeubles coupés retirés du quartier de l'Ange.");
         }
 
         static void AddBackFaces(GameObject go)
