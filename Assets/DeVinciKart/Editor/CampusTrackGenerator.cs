@@ -398,6 +398,7 @@ namespace DeVinciKart.EditorTools
             tm.alignment = TextAlignment.Center;
             tm.color = color;
             go.GetComponent<MeshRenderer>().sharedMaterial = font.material;
+            go.SetActive(false);   // pas de texte 3D dans le décor (demande du joueur)
             return go;
         }
 
@@ -819,10 +820,10 @@ namespace DeVinciKart.EditorTools
                 l.color = new Color(1f, 0.95f, 0.88f);
             }
 
-            Text3D(parent, "DEVINCI KART", new Vector3(HallX0 + 0.05f, 6f, -4f), Quaternion.Euler(0, -90, 0), 1.2f, new Color(0.3f, 0.85f, 1f));
-            Text3D(parent, "PÔLE LÉONARD DE VINCI", new Vector3(HallX1 - 0.05f, 6f, -4f), Quaternion.Euler(0, 90, 0), 0.9f, new Color(1f, 0.85f, 0.3f));
-            Text3D(parent, "ESILV", new Vector3(HallX0 + 0.05f, 6f, 9f), Quaternion.Euler(0, -90, 0), 1.4f, Color.white);
-            Text3D(parent, "ESILV", new Vector3(HallX1 - 0.05f, 6f, 9f), Quaternion.Euler(0, 90, 0), 1.4f, Color.white);
+            // (retiré : pas de texte 3D dans le hall) Text3D(parent, "DEVINCI KART", new Vector3(HallX0 + 0.05f, 6f, -4f), Quaternion.Euler(0, -90, 0), 1.2f, new Color(0.3f, 0.85f, 1f));
+            // (retiré : pas de texte 3D dans le hall) Text3D(parent, "PÔLE LÉONARD DE VINCI", new Vector3(HallX1 - 0.05f, 6f, -4f), Quaternion.Euler(0, 90, 0), 0.9f, new Color(1f, 0.85f, 0.3f));
+            // (retiré : pas de texte 3D dans le hall) Text3D(parent, "ESILV", new Vector3(HallX0 + 0.05f, 6f, 9f), Quaternion.Euler(0, -90, 0), 1.4f, Color.white);
+            // (retiré : pas de texte 3D dans le hall) Text3D(parent, "ESILV", new Vector3(HallX1 - 0.05f, 6f, 9f), Quaternion.Euler(0, 90, 0), 1.4f, Color.white);
 
             // grille de départ + ligne
             var grid = new MB();
@@ -839,7 +840,7 @@ namespace DeVinciKart.EditorTools
             line.Quad(l0, l1, l2, l3, new Vector2(0, 0), new Vector2(8, 0), new Vector2(8, 1), new Vector2(0, 1), Vector3.up);
             MeshGO("Ligne_Depart", parent, line, "Checker", false);
 
-            Text3D(parent, "DÉPART", new Vector3(cx, 7.2f, 12.3f), Quaternion.identity, 1.1f, Color.white);
+            // (retiré : pas de texte 3D dans le hall) Text3D(parent, "DÉPART", new Vector3(cx, 7.2f, 12.3f), Quaternion.identity, 1.1f, Color.white);
         }
 
         // ------------------------------------------------------------------ modèles 3D

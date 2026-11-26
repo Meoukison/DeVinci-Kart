@@ -52,7 +52,7 @@ namespace KartLab
             bool edge=distance>half-1.4f;
             stuckTime=onRoad&&edge&&trying&&motor.Speed<.7f?stuckTime+Time.deltaTime:0;
             // Sortir de la route ne suffit plus : seulement très loin, tombé, trop longtemps en l'air ou coincé.
-            farTime=distance>half+lostDistance?farTime+Time.deltaTime:0;
+            farTime=distance>half+lostDistance*(motor.OnPavement?2.5f:1f)?farTime+Time.deltaTime:0;
             fallTime=motor.Body.position.y<centre.position.y-fallDepth?fallTime+Time.deltaTime:0;
             airTime=motor.Grounded?0:airTime+Time.deltaTime;
             if(farTime<farDelay&&fallTime<fallDelay&&airTime<airborneDelay&&stuckTime<stuckEdgeDelay)return;

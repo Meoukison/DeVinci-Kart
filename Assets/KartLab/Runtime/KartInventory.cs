@@ -4,7 +4,8 @@ using UnityEngine;
 namespace KartLab
 {
     // Explicit values preserve existing serialized slot/box values.
-    public enum ItemKind { None=0, Mushroom=1, Star=2, GreenShell=3, Banana=4, IceFlower=5 }
+    // GoldenMushroom (5) remplace l'ancienne Fleur de glace : même valeur, les boîtes et scènes existantes restent valides.
+    public enum ItemKind { None=0, Mushroom=1, Star=2, GreenShell=3, Banana=4, GoldenMushroom=5 }
     public class KartInventory : MonoBehaviour
     {
         public GameObject boltPrefab, trapPrefab, icePrefab;
@@ -20,7 +21,7 @@ namespace KartLab
         public int racePosition=1, racerCount=1;
         public bool useRankWeights;
         public void SetRacePosition(int position,int total){racerCount=Mathf.Max(1,total);racePosition=Mathf.Clamp(position,1,racerCount);useRankWeights=racerCount>1;}
-        ItemKind RollItem(){if(!useRankWeights||racerCount<2)return (ItemKind)Random.Range(1,6);float back=(racePosition-1f)/(racerCount-1);float roll=Random.value;return roll<Mathf.Lerp(.1f,.35f,back)?ItemKind.Mushroom:roll<Mathf.Lerp(.15f,.55f,back)?ItemKind.Star:roll<.73f?ItemKind.GreenShell:roll<Mathf.Lerp(.93f,.8f,back)?ItemKind.Banana:ItemKind.IceFlower;}
+        ItemKind RollItem(){if(!useRankWeights||racerCount<2)return (ItemKind)Random.Range(1,6);float back=(racePosition-1f)/(racerCount-1);float roll=Random.value;return roll<Mathf.Lerp(.1f,.35f,back)?ItemKind.Mushroom:roll<Mathf.Lerp(.15f,.55f,back)?ItemKind.Star:roll<.73f?ItemKind.GreenShell:roll<Mathf.Lerp(.93f,.8f,back)?ItemKind.Banana:ItemKind.GoldenMushroom;}
         public int Charges { get; private set; }
         float nextUse;
         ItemKind pending;
@@ -29,7 +30,7 @@ namespace KartLab
         void Awake()
         {
             motor = GetComponent<KartMotor>();
-            // Images perso : Resources/ItemIcons/Mushroom.png, Star.png, GreenShell.png, Banana.png, IceFlower.png
+            // Images perso : Resources/ItemIcons/Mushroom.png, Star.png, GreenShell.png, Banana.png, GoldenMushroom.png
             for (int k = 1; k <= 5; k++)
             {
                 var t = Resources.Load<Texture2D>("ItemIcons/" + (ItemKind)k);
@@ -44,24 +45,26 @@ namespace KartLab
             pending = kind == ItemKind.None ? RollItem() : kind;
             Rolling = true; RollStartTime = Time.time; Invoke(nameof(FinishRoll), rollDuration); motor?.Notify("ITEM COLLECTED"); return true;
         }
-        void FinishRoll() { Held = pending; Charges=Held==ItemKind.IceFlower?3:1; Rolling = false; motor?.Notify(Name(Held) + " READY"); }
+        void FinishRoll() { Held = pending; Charges=Held==ItemKind.GoldenMushroom?3:1; Rolling = false; motor?.Notify(Name(Held) + " READY"); }
         public static string Name(ItemKind kind) => kind switch
-        { ItemKind.Mushroom=>"DASH MUSHROOM",ItemKind.Star=>"SUPER STAR",ItemKind.GreenShell=>"GREEN SHELL",ItemKind.Banana=>"BANANA",ItemKind.IceFlower=>"ICE FLOWER",_=>"EMPTY" };
+        { ItemKind.Mushroom=>"DASH MUSHROOM",ItemKind.Star=>"SUPER STAR",ItemKind.GreenShell=>"GREEN SHELL",ItemKind.Banana=>"BANANA",ItemKind.GoldenMushroom=>"GOLDEN MUSHROOM",_=>"EMPTY" };
         public Texture2D Icon(ItemKind kind) => icons!=null && (int)kind<icons.Length ? icons[(int)kind] : null;
         public bool Use(bool backward=false)
         {
             if (Held == ItemKind.None || Rolling || Time.time < nextUse || !motor || motor.Resetting) return false;
-            if (Held == ItemKind.GreenShell && !boltPrefab || Held == ItemKind.Banana && !trapPrefab || Held==ItemKind.IceFlower&&!icePrefab) return false;
+            if (Held == ItemKind.GreenShell && !boltPrefab || Held == ItemKind.Banana && !trapPrefab) return false;
             switch (Held)
             {
-                case ItemKind.Mushroom: motor.ApplyBoost(2.2f); break;
+                case ItemKind.Mushroom:
+                case ItemKind.GoldenMushroom: motor.ApplyBoost(2.2f); break;   // champignon doré : 3 turbos (charges)
                 case ItemKind.Star: motor.ApplyStar(5); break;
                 case ItemKind.GreenShell:
-                case ItemKind.IceFlower:
-                    var bolt = Instantiate(Held==ItemKind.IceFlower?icePrefab:boltPrefab, transform.position + transform.forward * (backward?-1.5f:1.5f) + Vector3.up * .45f, transform.rotation*Quaternion.Euler(0,backward?180:0,0));
+                    var bolt = Instantiate(boltPrefab, transform.position + transform.forward * (backward?-1.5f:1.5f) + Vector3.up * .45f, transform.rotation*Quaternion.Euler(0,backward?180:0,0));
+                    ItemModels.Reskin(bolt, Held);
                     bolt.GetComponent<KartProjectile>().Launch(motor); break;
                 case ItemKind.Banana:
                     var trap = Instantiate(trapPrefab, transform.position - transform.forward * 1.8f + Vector3.up * .04f, transform.rotation);
+                    ItemModels.Reskin(trap, ItemKind.Banana);
                     traps.Enqueue(trap);
                     while (traps.Count > 2) { var old = traps.Dequeue(); if (old) Destroy(old); }
                     break;
@@ -81,8 +84,8 @@ namespace KartLab
         public bool Throw(Vector3 origin, Vector3 velocity)
         {
             if (Held == ItemKind.None || Rolling || Time.time < nextUse || !motor || motor.Resetting) return false;
-            if (Held == ItemKind.Mushroom || Held == ItemKind.Star) return Use();
-            if (Held == ItemKind.GreenShell && !boltPrefab || Held == ItemKind.Banana && !trapPrefab || Held==ItemKind.IceFlower&&!icePrefab) return false;
+            if (Held == ItemKind.Mushroom || Held == ItemKind.Star || Held == ItemKind.GoldenMushroom) return Use();
+            if (Held == ItemKind.GreenShell && !boltPrefab || Held == ItemKind.Banana && !trapPrefab) return false;
             Vector3 kartVelocity = motor.Body ? motor.Body.linearVelocity : Vector3.zero;
             Vector3 relative = velocity - kartVelocity;
             Vector3 flat = Vector3.ProjectOnPlane(relative, Vector3.up);
@@ -98,13 +101,15 @@ namespace KartLab
                     if (hit.distance < best && !hit.collider.GetComponentInParent<KartMotor>()) { best = hit.distance; ground = hit.point; }
                 if (best == float.MaxValue) ground.y = transform.position.y;
                 var trap = Instantiate(trapPrefab, ground + Vector3.up * .04f, Quaternion.LookRotation(direction));
+                ItemModels.Reskin(trap, ItemKind.Banana);
                 traps.Enqueue(trap);
                 while (traps.Count > 2) { var old = traps.Dequeue(); if (old) Destroy(old); }
             }
             else
             {
                 Vector3 start = new Vector3(origin.x, transform.position.y + .45f, origin.z) + direction * .6f;
-                var bolt = Instantiate(Held==ItemKind.IceFlower?icePrefab:boltPrefab, start, Quaternion.LookRotation(direction));
+                var bolt = Instantiate(boltPrefab, start, Quaternion.LookRotation(direction));
+                ItemModels.Reskin(bolt, Held);
                 bolt.GetComponent<KartProjectile>().Launch(motor);
             }
             Consume(); return true;

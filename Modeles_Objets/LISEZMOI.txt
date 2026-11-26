@@ -1,0 +1,16 @@
+Modèles 3D d'objets pour DeVinci Kart
+=====================================
+1. Mets ici tes fichiers 3D (STL, OBJ, FBX, GLB ou GLTF), nommés comme l'objet :
+     Mushroom   Star   GreenShell   Banana   GoldenMushroom
+   (ex. GreenShell.stl, Banana.obj). Un seul fichier par objet.
+2. Dans Unity : menu DeVinci Kart > Objets > Convertir les modèles avec Blender.
+   Blender (en arrière-plan) les centre, les nettoie et les exporte en .glb
+   dans Assets/Resources/ItemModels/.
+3. Lance le jeu : les modèles remplacent automatiquement ceux du tableau de bord,
+   de la main VR, de la carapace lancée, de la banane posée et du tir de glace.
+
+Images de la roulette / de la case d'objet : PNG transparents nommés pareil
+(Mushroom.png, …) dans Assets/DeVinciKart/Resources/ItemIcons/.
+
+Les fichiers STL n'ont pas de couleurs : tu peux les peindre dans Blender et
+exporter directement un .glb dans Assets/Resources/ItemModels/ à la place.

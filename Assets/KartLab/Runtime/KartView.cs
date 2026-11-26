@@ -14,9 +14,13 @@ namespace KartLab
         public GameObject exterior;
         public Vector3 seat = new(0, 1.22f, -.30f);
         [Tooltip("En VR, avance (m) la tête vers le volant pour qu'il soit à portée de bras.")]
-        public float vrSeatForward = .16f;
+        public float vrSeatForward = .30f;
+        [Tooltip("En VR, la tête reste fixe dans le siège : seule la rotation du casque est suivie (se pencher ne déplace pas la vue).")]
+        public bool vrLockHeadPosition = true;
         [Tooltip("En VR, lissage de la hauteur de la tête (plus petit = plus doux). Gomme les secousses de la route.")]
         public float vrHeightSmoothing = 10f;
+        [Tooltip("En VR, écart maximal (m) entre la tête lissée et le siège : sur les pentes la tête suit le kart au lieu de s'enfoncer dedans.")]
+        public float vrMaxHeightLag = .02f;
         [Tooltip("En VR, résolution de rendu (1 = native). Plus bas = plus fluide, évite les écrans blancs quand on tourne vite la tête.")]
         [Range(.5f,1.2f)] public float vrRenderScale = .8f;
         bool renderScaleApplied;
@@ -71,7 +75,8 @@ namespace KartLab
             {
                 // Version 2 des réglages : volant VR moins nerveux (120°) et vignette de confort réactivée.
                 if(PlayerPrefs.GetInt("KartPrefsVersion",0)<2){PlayerPrefs.SetFloat("KartWheelRange",120);PlayerPrefs.SetInt("KartComfort",1);PlayerPrefs.SetInt("KartPrefsVersion",2);PlayerPrefs.Save();}
-                motor.assistedDriving=PlayerPrefs.GetInt("KartAssist",1)==1;seatHeight=0;wheelDistance=0;   // siège verrouillémotor.input.wheelRange=PlayerPrefs.GetFloat("KartWheelRange",120);comfortVignette=PlayerPrefs.GetInt("KartComfort",1)==1;
+                motor.assistedDriving=PlayerPrefs.GetInt("KartAssist",1)==1;seatHeight=0;wheelDistance=0;   // siège verrouillé
+                motor.input.wheelRange=PlayerPrefs.GetFloat("KartWheelRange",120);comfortVignette=PlayerPrefs.GetInt("KartComfort",1)==1;
             }
             fadeQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
             fadeQuad.name = "Reset fade";
@@ -146,11 +151,14 @@ namespace KartLab
                     Vector3 seatWorld = motor.transform.TransformPoint(seat+Vector3.up*seatHeight+Vector3.forward*vrSeatForward);
                     if (!seatSmoothed || motor.Resetting) { smoothSeatY = seatWorld.y; seatSmoothed = true; }
                     smoothSeatY = Mathf.Lerp(smoothSeatY, seatWorld.y, 1 - Mathf.Exp(-vrHeightSmoothing * Time.deltaTime));
+                    // Le lissage ne gomme que les petites secousses : jamais plus de quelques cm de retard (montées, descentes, sauts).
+                    smoothSeatY = Mathf.Clamp(smoothSeatY, seatWorld.y - vrMaxHeightLag, seatWorld.y + vrMaxHeightLag);
                     seatWorld.y = smoothSeatY;
                     trackingSpace.SetPositionAndRotation(seatWorld - level * Quaternion.Inverse(headYaw) * headOrigin,
                         level * Quaternion.Inverse(headYaw));
                     view.transform.SetParent(trackingSpace, false);
-                    view.transform.SetLocalPositionAndRotation(p, q);
+                    // Tête fixe : la position reste celle du calibrage (place du pilote), seule l'orientation suit le casque.
+                    view.transform.SetLocalPositionAndRotation(vrLockHeadPosition ? headOrigin : p, q);
                 }
             }
             else

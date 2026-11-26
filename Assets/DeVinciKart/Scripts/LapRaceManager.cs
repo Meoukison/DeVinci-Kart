@@ -154,7 +154,7 @@ namespace DeVinciKart
             if (lapTimes.Count > 0) sb.AppendLine($"Meilleur  {Format(best)}");
             Shadow(new Rect(0, 20, Screen.width - 24, Screen.height * 0.5f), sb.ToString(), small);
 
-            if (Time.time < messageUntil)
+            if (Time.time < messageUntil && Finished)
             {
                 string txt = Finished ? $"ARRIVÉE !\n{Format(finishTime)}" : message;
                 Shadow(new Rect(0, 0, Screen.width, Screen.height * 0.6f), txt, big);

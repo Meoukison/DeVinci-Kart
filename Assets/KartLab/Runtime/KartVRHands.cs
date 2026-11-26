@@ -30,6 +30,10 @@ namespace KartLab
         [Header("Objets")]
         [Tooltip("Rayon (m) autour de l'objet du tableau de bord pour l'attraper.")]
         public float itemGrabRadius = .2f;
+        [Tooltip("Rayon (m) pour la main droite : l'objet attend dans son support à droite du volant.")]
+        public float rightHandItemRadius = .3f;
+        [Tooltip("Position du support d'objet dans le kart en VR (à droite du volant, à portée de la main droite).")]
+        public Vector3 vrItemHolderPosition = new Vector3(.32f, .70f, .22f);
         [Tooltip("Rayon (m) autour de la main pour attraper un objet physique (Rigidbody).")]
         public float objectGrabRadius = .12f;
         public float maxObjectMass = 25f;
@@ -116,6 +120,29 @@ namespace KartLab
             glove = MakeMaterial(gloveColor);
             hands = new[] { new Hand { node = XRNode.LeftHand, side = -1 }, new Hand { node = XRNode.RightHand, side = 1 } };
             foreach (var hand in hands) BuildHand(hand);
+            BuildItemHolder();
+        }
+
+        ItemKind lastHeld;
+
+        /// <summary>
+        /// En VR, l'objet obtenu attend dans un support lumineux à droite du volant :
+        /// on le prend avec la main droite (bouton de prise), puis on le lance ou on le lâche pour l'utiliser.
+        /// </summary>
+        void BuildItemHolder()
+        {
+            if (!cockpit || !cockpit.heldMount || cockpit.heldMount.Find("Support objet")) return;
+            var mount = cockpit.heldMount;
+            mount.position = motor.transform.TransformPoint(vrItemHolderPosition);
+            var prefab = Resources.Load<GameObject>("Cadeaux/Cadeau");
+            if (!prefab) return;
+            var holder = Instantiate(prefab, mount, false);
+            holder.name = "Support objet";
+            foreach (var t in holder.GetComponentsInChildren<Transform>(true))
+                if (t.name.StartsWith("Cristal") || t.name.StartsWith("Coeur")) t.gameObject.SetActive(false);
+            foreach (var c in holder.GetComponentsInChildren<Collider>(true)) Destroy(c);
+            foreach (var r in holder.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            holder.transform.localScale = Vector3.one * .22f;
         }
 
         // ------------------------------------------------------------------ lecture des manettes
@@ -134,6 +161,13 @@ namespace KartLab
                 hand.previousGrip = hand.grip;
             }
             UpdateWheel();
+
+            // Petite vibration dans la main droite quand un objet arrive dans le support.
+            if (inventory && active)
+            {
+                if (inventory.Held != ItemKind.None && lastHeld == ItemKind.None && !inventory.Rolling) Pulse(hands[1], .4f, .1f);
+                lastHeld = inventory.Rolling ? ItemKind.None : inventory.Held;
+            }
 
             bool use = motor.input.Current.use;
             if (testItemOnX && active && use && !previousUse && inventory && inventory.Held == ItemKind.None && !inventory.Rolling)
@@ -211,8 +245,12 @@ namespace KartLab
             Hand other = hand == hands[0] ? hands[1] : hands[0];
 
             // 1. L'objet du tableau de bord (carapace, banane, champignon...).
-            if (inventory && !inventory.Rolling && inventory.Held != ItemKind.None && other.mode != Mode.Item
-                && cockpit && cockpit.heldMount && Vector3.Distance(hand.position, cockpit.heldMount.position) < itemGrabRadius)
+            //    Main droite : comme pour le volant, il suffit d'appuyer sur la prise (grip) avec la main hors du volant,
+            //    l'objet vient dans la main ; près du support, ça marche aussi. Main gauche : seulement près du support.
+            bool itemReady = inventory && !inventory.Rolling && inventory.Held != ItemKind.None && other.mode != Mode.Item;
+            bool nearHolder = cockpit && cockpit.heldMount && Vector3.Distance(hand.position, cockpit.heldMount.position) < (hand.side > 0 ? rightHandItemRadius : itemGrabRadius);
+            bool rightHandFree = hand.side > 0 && !(wheel && NearWheel(hand.position, out _));
+            if (itemReady && (nearHolder || rightHandFree))
             {
                 hand.mode = Mode.Item;
                 hand.itemVisual = MakeItemVisual(hand);

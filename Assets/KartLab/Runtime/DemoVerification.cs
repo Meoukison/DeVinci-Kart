@@ -131,10 +131,10 @@ namespace KartLab
             yield return new WaitForSeconds(2.1f);
             var ice=Instantiate(inventory.icePrefab,vm.transform.position-Vector3.forward*5+Vector3.up*.4f,Quaternion.identity);ice.GetComponent<KartProjectile>().Launch(motor);
             yield return new WaitForSeconds(.4f);Check("Ice shot freezes target",vm.Frozen&&vm.HitCount==3);
-            inventory.Pickup(ItemKind.IceFlower);yield return new WaitForSeconds(.7f);
-            Check("Ice flower begins with three shots",inventory.Charges==3&&inventory.Held==ItemKind.IceFlower);
-            inventory.Use();Check("Ice retains two shots",inventory.Charges==2&&inventory.Held==ItemKind.IceFlower);
-            yield return new WaitForSeconds(.3f);inventory.Use();yield return new WaitForSeconds(.3f);inventory.Use();Check("Third ice shot empties slot",inventory.Held==ItemKind.None);
+            inventory.Pickup(ItemKind.GoldenMushroom);yield return new WaitForSeconds(.7f);
+            Check("Golden mushroom begins with three boosts",inventory.Charges==3&&inventory.Held==ItemKind.GoldenMushroom);
+            inventory.Use();Check("Golden mushroom retains two boosts",inventory.Charges==2&&inventory.Held==ItemKind.GoldenMushroom);
+            yield return new WaitForSeconds(.3f);inventory.Use();yield return new WaitForSeconds(.3f);inventory.Use();Check("Third boost empties slot",inventory.Held==ItemKind.None);
             var wall=new GameObject("Shell test wall").AddComponent<BoxCollider>();wall.transform.position=new Vector3(175,.5f,30);wall.size=new Vector3(6,1,.4f);
             var bouncing=Instantiate(inventory.boltPrefab,new Vector3(175,.4f,26),Quaternion.identity).GetComponent<KartProjectile>();bouncing.Launch(motor);
             yield return new WaitForSeconds(.2f);Check("Green shell ricochets from wall",bouncing&&bouncing.BounceCount==1&&bouncing.transform.forward.z<-.9f);Destroy(wall.gameObject);
@@ -228,8 +228,8 @@ namespace KartLab
             inventory.Pickup(ItemKind.GreenShell);yield return new WaitForSeconds(.7f);inventory.Use(true);yield return null;
             bool backwards=false;foreach(var shot in FindObjectsByType<KartProjectile>())if(Vector3.Distance(shot.transform.position,motor.transform.position)<4&&Vector3.Dot(shot.transform.forward,motor.transform.forward)<-.9f)backwards=true;
             Check("Backward item launches behind the driver",backwards);
-            var cockpit=motor.GetComponent<KartCockpit>();inventory.Pickup(ItemKind.IceFlower);yield return new WaitForSeconds(.7f);
-            Check("Held 3D item matches inventory",cockpit.itemModels[(int)ItemKind.IceFlower].activeSelf&&!cockpit.itemModels[(int)ItemKind.GreenShell].activeSelf);
+            var cockpit=motor.GetComponent<KartCockpit>();inventory.Pickup(ItemKind.GoldenMushroom);yield return new WaitForSeconds(.7f);
+            Check("Held 3D item matches inventory",cockpit.itemModels[(int)ItemKind.GoldenMushroom].activeSelf&&!cockpit.itemModels[(int)ItemKind.GreenShell].activeSelf);
             input.externalInput=default;motor.BeginReset();yield return new WaitForSeconds(.65f);skills.slipstreamEnabled=true;
             var rival=new GameObject("Draft verification rival");rival.layer=8;var rc=rival.AddComponent<BoxCollider>();rc.size=new Vector3(1,.6f,1.4f);rc.center=Vector3.up*.3f;rival.AddComponent<Rigidbody>();var ri=rival.AddComponent<KartInput>();ri.useExternalInput=true;ri.externalInput=new DriveInput{throttle=1};var rm=rival.AddComponent<KartMotor>();rm.input=ri;rm.topSpeed=12;
             motor.Body.position=new Vector3(150,.05f,15);motor.Body.rotation=Quaternion.identity;motor.Body.linearVelocity=Vector3.forward*12;input.externalInput=new DriveInput{throttle=.67f};rm.Body.position=new Vector3(150,.05f,23);rm.Body.rotation=Quaternion.identity;rm.Body.linearVelocity=Vector3.forward*12;

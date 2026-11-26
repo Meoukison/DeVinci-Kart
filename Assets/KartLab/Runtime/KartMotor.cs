@@ -62,6 +62,12 @@ namespace KartLab
         bool previousSkill, previousUse, resetLatched;
         float boostUntil, shieldUntil, protectedUntil, jumpReady, reverseHold, resetHold, collisionUntil, resetUntil;
         float groundFactor = 1, offTrackFactor = 1, offTrackCheckAt;
+        /// <summary>Vrai quand une roue repose sur de l'asphalte / du béton : jamais de ralentissement hors-piste dans ce cas.</summary>
+        bool onPavement;
+        public bool OnPavement => onPavement;
+        static readonly string[] PavedKeywords = { "asphalt", "beton", "béton", "concrete", "road", "route", "bike_way", "startline", "start_line", "checker", "tiles", "trottoir", "curb", "pave", "asphalte", "bitume" };
+        static readonly string[] SoftKeywords = { "grass", "herbe", "gazon", "mud", "roche", "dirt", "terre", "sand", "sable" };
+        static readonly Dictionary<Material, bool> pavedCache = new();
         float starUntil, frozenUntil, yawRate, collisionFeedbackAt;
         readonly List<Vector3> wallNormals = new();
         readonly List<ContactPoint> stepContacts = new();
@@ -178,7 +184,7 @@ namespace KartLab
         }
         void UpdateGroundContact()
         {
-            Grounded=false;groundFactor=1;
+            Grounded=false;groundFactor=1;onPavement=false;
             float bottom=chassis?chassis.bounds.min.y:Body.position.y;
             float highest=float.NegativeInfinity;
             // Centre plus four tyre areas: a kerb under a wheel must still support the kart.
@@ -191,15 +197,40 @@ namespace KartLab
                 if(hit.normal.y<.6f || gap<-.06f || gap>.18f || hit.point.y<=highest)continue;
                 highest=hit.point.y;Grounded=true;
                 groundFactor=hit.collider.TryGetComponent<GroundSurface>(out var surface)?surface.speedFactor:1;
+                if(!surface&&IsPaved(hit))onPavement=true;
             }
             if(!Grounded && supportedByContact && Body.linearVelocity.y<=.5f)
             {Grounded=true;groundFactor=contactSurfaceFactor;}
             supportedByContact=false;
         }
+        /// <summary>Le sol touché est-il goudronné (matériau du triangle touché) ?</summary>
+        static bool IsPaved(RaycastHit hit)
+        {
+            var r = hit.collider.GetComponent<Renderer>();
+            if (!r) return false;
+            var mats = r.sharedMaterials;
+            Material m = mats.Length == 1 ? mats[0] : null;
+            if (mats.Length > 1 && hit.collider is MeshCollider mc && mc.sharedMesh && hit.triangleIndex >= 0)
+            {
+                var mesh = mc.sharedMesh; int idx = hit.triangleIndex * 3;
+                for (int s = 0; s < mesh.subMeshCount && s < mats.Length; s++)
+                { var d = mesh.GetSubMesh(s); if (idx >= d.indexStart && idx < d.indexStart + d.indexCount) { m = mats[s]; break; } }
+            }
+            if (!m) return false;
+            if (pavedCache.TryGetValue(m, out bool cached)) return cached;
+            string n = m.name.ToLowerInvariant();
+            bool paved = false;
+            foreach (var k in SoftKeywords) if (n.Contains(k)) { pavedCache[m] = false; return false; }
+            foreach (var k in PavedKeywords) if (n.Contains(k)) { paved = true; break; }
+            pavedCache[m] = paved;
+            return paved;
+        }
         /// <summary>Distance à la route la plus proche (toutes les TrackRoute actives, raccourcis compris), à hauteur comparable.</summary>
         void UpdateOffTrack()
         {
             if (!offTrackSlowdown || TrackRoute.All.Count == 0 || !Grounded) { if (!offTrackSlowdown) offTrackFactor = 1; return; }
+            // Sur le goudron (voie d'à côté, rond-point, trottoir de la route) on roule à pleine vitesse.
+            if (onPavement) { offTrackFactor = Mathf.MoveTowards(offTrackFactor, 1, Time.fixedDeltaTime * 2f); return; }
             if (Time.time < offTrackCheckAt) return;
             offTrackCheckAt = Time.time + .1f;
             Vector3 pos = Body.position;

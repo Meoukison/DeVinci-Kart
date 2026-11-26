@@ -39,13 +39,45 @@ namespace DeVinciKart
                     if (t.name.StartsWith(QuarterPrefix)) RemoveBuildings(t);
                     // Crédit CC-BY affiché en 3D dans le décor : déplacé dans CREDITS.md.
                     if (System.Array.IndexOf(HiddenObjects, t.name) >= 0) t.gameObject.SetActive(false);
+                    // Textes 3D du hall de départ (DÉPART, ESILV, DEVINCI KART…) : retirés.
+                    // Aucun texte 3D dans le décor (hall, panneaux, crédit City Slicker…) ; ceux du kart restent.
+                    if (t.TryGetComponent<TextMesh>(out _) && !t.GetComponentInParent<KartLab.KartMotor>(true)) t.gameObject.SetActive(false);
                 }
             }
+            ReplaceItemBoxes(scene);
         }
+
+        const string HallName = "Hall_PoleLeonardDeVinci";
+        // ---------------------------------------------------------------- boîtes à objets
+
+        /// <summary>
+        /// Remplace le visuel des boîtes à objets par la boîte façon Mario Kart 8 (cube de verre irisé + « ? », voir ItemBoxMK8).
+        /// La zone de prise (trigger), la rotation, le flottement et la réapparition restent ceux de TrackZone.
+        /// </summary>
+        static void ReplaceItemBoxes(Scene scene)
+        {
+            int count = 0;
+            foreach (var zone in Object.FindObjectsByType<KartLab.TrackZone>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (zone.gameObject.scene != scene || zone.kind != KartLab.ZoneKind.ItemBox || !zone.visual) continue;
+                if (zone.visual.Find(ItemBoxMK8.RootName)) continue;
+                var box = ItemBoxMK8.Build(zone.visual, BoxSize);
+                if (!box) return;   // shaders absents : on garde les boîtes d'origine
+                foreach (var r in zone.visual.GetComponentsInChildren<Renderer>(true)) if (!r.transform.IsChildOf(box)) r.enabled = false;
+                foreach (var r in zone.GetComponentsInChildren<Renderer>(true)) if (!r.transform.IsChildOf(zone.visual)) r.enabled = false;
+                if (!zone.TryGetComponent<ItemBoxMK8>(out var anim)) anim = zone.gameObject.AddComponent<ItemBoxMK8>();
+                anim.visual = zone.visual;
+                count++;
+            }
+            if (count > 0) Debug.Log($"[DeVinci Kart] {count} boîtes à objets remplacées par la boîte façon Mario Kart 8.");
+        }
+
+        const float BoxSize = 1.25f;   // côté du cube, en mètres (centré à hauteur de cockpit comme le visuel d'origine)
 
         // ---------------------------------------------------------------- immeubles coupés
 
-        const float MaxPieceSize = 4f;     // au-delà (diagonale en m), c est un mur : on garde
+        const float MaxPieceSize = 4f;     // au-delà (diagonale en m), c est un mur : on garde…
+        const float MaxPlanarPieceSize = 14f;   // …sauf s'il est plat (façade de fenêtres seule, reste d'un immeuble coupé)
         const float SupportDistance = 1f;
 
         /// <summary>
@@ -114,7 +146,10 @@ namespace DeVinciKart
             foreach (var kv in pieces)
             {
                 var p = kv.Value;
-                if (p.area <= 0 || p.bounds.size.magnitude > MaxPieceSize) continue;   // grand élément = mur, on garde
+                if (p.area <= 0) continue;
+                float diag = p.bounds.size.magnitude;
+                float planarity = p.normal.magnitude * .5f / p.area;   // 1 = toutes les faces regardent du même côté
+                if (diag > MaxPlanarPieceSize || (diag > MaxPieceSize && planarity < .9f)) continue;   // volume = vrai mur, on garde
                 Vector3 n = p.normal.sqrMagnitude > 1e-8f ? p.normal.normalized : Vector3.forward;
                 Vector3 center = p.center / p.area;
                 if (!Supported(center, n, collider, kv.Key, pieceOfTri) && !Supported(center, -n, collider, kv.Key, pieceOfTri))
@@ -125,7 +160,7 @@ namespace DeVinciKart
             // Nouveau maillage sans les éléments flottants (mêmes sommets, sous-maillages filtrés).
             var filtered = Object.Instantiate(mesh);
             filtered.name = mesh.name + "_sansFlottants";
-            int offset = 0;
+            int offset = 0, keptTotal = 0, goodTris = 0;
             for (int s = 0; s < mesh.subMeshCount; s++)
             {
                 var sub = mesh.GetTriangles(s);
@@ -135,11 +170,22 @@ namespace DeVinciKart
                     int t = offset + i / 3;
                     if (t < triCount && floating.Contains(pieceOfTri[t])) continue;
                     kept.Add(sub[i]); kept.Add(sub[i + 1]); kept.Add(sub[i + 2]);
+                    { Vector3 a0 = tr.TransformPoint(verts[sub[i]]); if (Vector3.Cross(tr.TransformPoint(verts[sub[i + 1]]) - a0, tr.TransformPoint(verts[sub[i + 2]]) - a0).magnitude > .001f) goodTris++; }
                 }
                 filtered.SetTriangles(kept, s, false);
+                keptTotal += kept.Count;
                 offset += sub.Length / 3;
             }
             filtered.RecalculateBounds();
+            float keptArea = 0f;
+            foreach (var kv in pieces) if (!floating.Contains(kv.Key)) keptArea += kv.Value.area;
+            if (keptTotal == 0 || keptArea < .05f || goodTris < 4)
+            {   // tout le maillage flottait : on le retire simplement
+                Object.Destroy(filtered);
+                renderer.enabled = false;
+                collider.enabled = false;
+                return floating.Count;
+            }
 
             var child = new GameObject(renderer.name + " (sans éléments flottants)");
             child.transform.SetParent(tr, false);
@@ -160,8 +206,18 @@ namespace DeVinciKart
             {
                 if (hit.collider == self && hit.triangleIndex >= 0 && hit.triangleIndex < pieceOfTri.Length && pieceOfTri[hit.triangleIndex] == piece) continue;
                 if (hit.collider.GetComponentInParent<KartLab.KartMotor>()) continue;
+                // Seul un mur d'immeuble soutient une fenêtre : la pente d'herbe ou la route derrière ne comptent pas.
+                if (hit.collider != self && !IsBuilding(hit.collider)) continue;
                 return true;
             }
+            return false;
+        }
+
+        static bool IsBuilding(Collider c)
+        {
+            var r = c.GetComponent<MeshRenderer>();
+            if (!r) return false;
+            foreach (var m in r.sharedMaterials) if (m && m.name.StartsWith(BuildingMaterial)) return true;
             return false;
         }
 

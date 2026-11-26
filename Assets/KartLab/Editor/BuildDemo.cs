@@ -51,7 +51,7 @@ namespace KartLab.Editor
                 Supply(kind,p,true);
             }
             for(int i=0;i<3;i++)Supply(ItemKind.None,new Vector3(-24+(i-1)*2.6f,.25f,-4),false);
-            Supply(ItemKind.IceFlower,new Vector3(-24,.25f,25),false);
+            Supply(ItemKind.GoldenMushroom,new Vector3(-24,.25f,25),false);
             var boostZone=Zone("Boost strip",ZoneKind.Boost,new Vector3(-24,.17f,-18),new Vector3(7,.6f,3));
             boostZone.visual=Model("racing-kit","roadStraightArrow",boostZone.transform,new Vector3(0,.01f,0),6).transform;
             for(int n=0;n<3;n++){var arrow=Model("platformer-kit","arrows",boostZone.transform,new Vector3((n-1)*1.6f,.15f,0),1.2f);Tint(arrow,mint);arrow.transform.localRotation=Quaternion.Euler(0,180,0);}
@@ -156,17 +156,24 @@ namespace KartLab.Editor
                 case ItemKind.Banana:
                     for(int n=0;n<3;n++){var peel=Model("food-kit","banana",root.transform,Vector3.zero,1.1f);peel.transform.localRotation=Quaternion.Euler(0,n*120,15);}
                     break;
-                case ItemKind.IceFlower:
-                    var flower=Model("platformer-kit","flowers-tall",root.transform,Vector3.zero,1.2f);Tint(flower,cyan);
-                    var gem=Model("platformer-kit","jewel",root.transform,new Vector3(0,.3f,0),1.2f);Tint(gem,cream);break;
+                case ItemKind.GoldenMushroom:
+                    var golden=Model("food-kit","mushroom",root.transform,Vector3.zero,6);Tint(golden,amber);break;
             }
+            return root;
+        }
+        /// <summary>Visuel du tir de glace (projectile conservé pour la démo).</summary>
+        static GameObject IceArt(Transform parent)
+        {
+            var root=new GameObject("Ice art");root.transform.SetParent(parent,false);
+            var flower=Model("platformer-kit","flowers-tall",root.transform,Vector3.zero,1.2f);Tint(flower,cyan);
+            var gem=Model("platformer-kit","jewel",root.transform,new Vector3(0,.3f,0),1.2f);Tint(gem,cream);
             return root;
         }
         static void BuildItemPrefabs()
         {
             foreach(bool frozen in new[]{false,true})
             {
-                var go=new GameObject(frozen?"Ice shot":"Green shell");var art=ItemArt(frozen?ItemKind.IceFlower:ItemKind.GreenShell,go.transform);art.transform.localScale=Vector3.one*(frozen?.5f:.7f);
+                var go=new GameObject(frozen?"Ice shot":"Green shell");var art=frozen?IceArt(go.transform):ItemArt(ItemKind.GreenShell,go.transform);art.transform.localScale=Vector3.one*(frozen?.5f:.7f);
                 var projectile=go.AddComponent<KartProjectile>();projectile.ice=frozen;projectile.spinningArt=art.transform;projectile.maxBounces=frozen?0:3;
                 var trail=go.AddComponent<TrailRenderer>();trail.time=.16f;trail.startWidth=.18f;trail.endWidth=0;trail.sharedMaterial=glow;trail.startColor=frozen?Color.cyan:new Color(.3f,1,.2f);trail.endColor=Color.clear;
                 var prefab=PrefabUtility.SaveAsPrefabAsset(go,Root+"Prefabs/"+(frozen?"IceShot":"GreenShell")+".prefab");if(frozen)ice=prefab;else bolt=prefab;UnityEngine.Object.DestroyImmediate(go);
