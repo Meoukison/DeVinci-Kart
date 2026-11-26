@@ -77,6 +77,8 @@ namespace DeVinciKart
         bool skip, cinematic, wasCounting, wasRolling;
         // VR : l'intro passe en plans fixes où l'on peut regarder autour de soi (pas de caméra qui vole).
         bool vr, vrHeadSet;
+        [Tooltip("Jouer quand même la cinématique en VR (plans fixes). Désactivé par défaut pour le confort.")]
+        public static bool vrCinematic = false;
         Vector3 vrHeadOrigin;
         Quaternion vrHeadYaw = Quaternion.identity;
         float fade, bars;
@@ -188,7 +190,8 @@ namespace DeVinciKart
             vr = UnityEngine.XR.XRSettings.isDeviceActive;
             vrHeadSet = false;
 
-            if (shots.Count > 0 && mainCam)
+            // Confort : par défaut, pas de cinématique dans le casque (les changements de plan donnent la nausée).
+            if (shots.Count > 0 && mainCam && (!vr || vrCinematic))
             {
                 cinematic = true;
                 var go = new GameObject("Camera_Cinematique");

@@ -13,6 +13,11 @@ namespace KartLab
         public Vector3 seat = new(0, 1.22f, -.30f);
         [Tooltip("En VR, avance (m) la tête vers le volant pour qu'il soit à portée de bras.")]
         public float vrSeatForward = .16f;
+        [Tooltip("En VR, lissage de la hauteur de la tête (plus petit = plus doux). Gomme les secousses de la route.")]
+        public float vrHeightSmoothing = 10f;
+        float smoothSeatY;
+        bool seatSmoothed;
+        float previousSpeed, accelerationBlend;
         public bool thirdPerson = false;
         public float wheelDistance, seatHeight;
         public void Recenter(){calibrated=false;motor.input.Recalibrate();}
@@ -38,7 +43,12 @@ namespace KartLab
             // Mains VR : volant à une ou deux mains, objets à attraper et lancer (kart du joueur uniquement).
             if (!motor.input.useExternalInput && !GetComponent<KartVRHands>())
                 gameObject.AddComponent<KartVRHands>().Init(this);
-            if(!motor.input.useExternalInput){motor.assistedDriving=PlayerPrefs.GetInt("KartAssist",1)==1;seatHeight=PlayerPrefs.GetFloat("KartSeat",0);wheelDistance=PlayerPrefs.GetFloat("KartWheelDistance",0);motor.input.wheelRange=PlayerPrefs.GetFloat("KartWheelRange",65);comfortVignette=PlayerPrefs.GetInt("KartComfort",1)==1;}
+            if(!motor.input.useExternalInput)
+            {
+                // Version 2 des réglages : volant VR moins nerveux (120°) et vignette de confort réactivée.
+                if(PlayerPrefs.GetInt("KartPrefsVersion",0)<2){PlayerPrefs.SetFloat("KartWheelRange",120);PlayerPrefs.SetInt("KartComfort",1);PlayerPrefs.SetInt("KartPrefsVersion",2);PlayerPrefs.Save();}
+                motor.assistedDriving=PlayerPrefs.GetInt("KartAssist",1)==1;seatHeight=PlayerPrefs.GetFloat("KartSeat",0);wheelDistance=PlayerPrefs.GetFloat("KartWheelDistance",0);motor.input.wheelRange=PlayerPrefs.GetFloat("KartWheelRange",120);comfortVignette=PlayerPrefs.GetInt("KartComfort",1)==1;
+            }
             fadeQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
             fadeQuad.name = "Reset fade";
             Destroy(fadeQuad.GetComponent<Collider>());
@@ -60,7 +70,7 @@ namespace KartLab
             for(int y=0;y<128;y++)for(int x=0;x<128;x++)
             {
                 float distance = Vector2.Distance(new Vector2(x/127f,y/127f),Vector2.one*.5f)*2;
-                vignetteTexture.SetPixel(x,y,new Color(0,0,0,Mathf.SmoothStep(0,.6f,Mathf.InverseLerp(.48f,.95f,distance))));
+                vignetteTexture.SetPixel(x,y,new Color(0,0,0,Mathf.SmoothStep(0,.85f,Mathf.InverseLerp(.36f,.9f,distance))));
             }
             vignetteTexture.Apply();
             vignetteMaterial = new Material(vignetteShader ? vignetteShader : Shader.Find("Unlit/Transparent"));
@@ -78,7 +88,7 @@ namespace KartLab
                 if(i.use&&!oldMenuUse)vrSetting=(vrSetting+1)%6;
                 float change=(i.throttle-i.brake)*Time.unscaledDeltaTime;
                 if(vrSetting==0&&i.skill&&!oldMenuSkill)motor.assistedDriving=!motor.assistedDriving;
-                if(vrSetting==1)motor.input.wheelRange=Mathf.Clamp(motor.input.wheelRange+change*25,35,100);
+                if(vrSetting==1)motor.input.wheelRange=Mathf.Clamp(motor.input.wheelRange+change*40,60,180);
                 if(vrSetting==2)seatHeight=Mathf.Clamp(seatHeight+change*.08f,-.12f,.18f);
                 if(vrSetting==3)wheelDistance=Mathf.Clamp(wheelDistance+change*.08f,-.12f,.15f);
                 if(vrSetting==4&&i.skill&&!oldMenuSkill)comfortVignette=!comfortVignette;
@@ -104,8 +114,15 @@ namespace KartLab
                         headYaw = Quaternion.Euler(0, q.eulerAngles.y, 0);
                         calibrated = true;
                     }
-                    trackingSpace.SetPositionAndRotation(motor.transform.TransformPoint(seat+Vector3.up*seatHeight+Vector3.forward*vrSeatForward) - motor.transform.rotation * Quaternion.Inverse(headYaw) * headOrigin,
-                        motor.transform.rotation * Quaternion.Inverse(headYaw));
+                    // Confort : l'horizon reste à plat (on ne suit que le cap du kart, pas ses bascules sur les pentes et les bosses),
+                    // et la hauteur est légèrement lissée pour gommer les petites secousses.
+                    Quaternion level = Quaternion.Euler(0, motor.transform.eulerAngles.y, 0);
+                    Vector3 seatWorld = motor.transform.TransformPoint(seat+Vector3.up*seatHeight+Vector3.forward*vrSeatForward);
+                    if (!seatSmoothed || motor.Resetting) { smoothSeatY = seatWorld.y; seatSmoothed = true; }
+                    smoothSeatY = Mathf.Lerp(smoothSeatY, seatWorld.y, 1 - Mathf.Exp(-vrHeightSmoothing * Time.deltaTime));
+                    seatWorld.y = smoothSeatY;
+                    trackingSpace.SetPositionAndRotation(seatWorld - level * Quaternion.Inverse(headYaw) * headOrigin,
+                        level * Quaternion.Inverse(headYaw));
                     view.transform.SetParent(trackingSpace, false);
                     view.transform.SetLocalPositionAndRotation(p, q);
                 }
@@ -138,7 +155,11 @@ namespace KartLab
             if (exterior) exterior.SetActive(!xr && thirdPerson);
 
             if (fadeQuad) fadeQuad.SetActive(motor.Resetting);
-            if (vignetteQuad) vignetteQuad.SetActive(xr && comfortVignette && motor.Speed > 6 && (Mathf.Abs(motor.input.Current.steering) > .35f || motor.Boosted));
+            // Vignette de confort : dans les virages, au turbo et pendant les fortes accélérations / freinages.
+            float accel = Time.deltaTime > 0 ? Mathf.Abs(motor.Speed - previousSpeed) / Time.deltaTime : 0;
+            previousSpeed = motor.Speed;
+            accelerationBlend = Mathf.Lerp(accelerationBlend, accel, 1 - Mathf.Exp(-6 * Time.deltaTime));
+            if (vignetteQuad) vignetteQuad.SetActive(xr && comfortVignette && motor.Speed > 3 && (Mathf.Abs(motor.input.Current.steering) > .2f || motor.Boosted || accelerationBlend > 3f || motor.Drifting));
         }
         void OnDestroy()
         { Time.timeScale = 1; if (fadeMaterial) Destroy(fadeMaterial); if(vignetteMaterial)Destroy(vignetteMaterial);if(vignetteTexture)Destroy(vignetteTexture); }

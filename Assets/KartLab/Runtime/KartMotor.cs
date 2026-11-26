@@ -14,7 +14,11 @@ namespace KartLab
         public float lowSpeedTurnRadius = 3.8f, highSpeedTurnRadius = 6.5f, boostMultiplier = 1.45f;
         public float driftSteerDegrees = 150, steeringResponse = 300, lateralGrip = 36;
         [Range(0,.4f)] public float maxStepHeight = .32f;
-        [Range(.4f,1)] public float vrSpeedScale = .72f;
+        [Range(.4f,1)] public float vrSpeedScale = .62f;
+        [Tooltip("En VR : accélération réduite (confort).")] [Range(.3f,1)] public float vrAccelerationScale = .6f;
+        [Tooltip("En VR : multiplicateur de vitesse du turbo plafonné (confort).")] public float vrBoostMultiplier = 1.2f;
+        bool InVR => input && input.XRActive;
+        float BoostSpeedMultiplier => InVR ? Mathf.Min(boostMultiplier, vrBoostMultiplier) : boostMultiplier;
         public LayerMask groundMask = 1;
         [Header("Hors-piste")]
         [Tooltip("Ralentit le kart dès qu'il s'éloigne de toutes les routes (TrackRoute) de la scène, quel que soit le sol.")] public bool offTrackSlowdown = true;
@@ -124,7 +128,7 @@ namespace KartLab
             if(Grounded)TryClimbLowEdge(i);
             Vector3 planar = Vector3.ProjectOnPlane(Body.linearVelocity, Vector3.up);
             float speed = Vector3.Dot(planar, transform.forward);
-            float limit = EffectiveTopSpeed * (Time.time < boostUntil ? boostMultiplier : Invincible ? 1.25f : 1) * SpeedFactor();
+            float limit = EffectiveTopSpeed * (Time.time < boostUntil ? BoostSpeedMultiplier : Invincible ? (InVR ? 1.1f : 1.25f) : 1) * SpeedFactor();
             if (Grounded)
             {
                 float radius=Mathf.Lerp(lowSpeedTurnRadius,highSpeedTurnRadius,Mathf.Clamp01(Mathf.Abs(speed)/10));
@@ -146,7 +150,8 @@ namespace KartLab
                 {
                     reverseHold = 0;
                     float target = i.throttle > .01f ? limit * i.throttle : 0;
-                    speed = Mathf.MoveTowards(speed, target, (i.throttle > .01f ? acceleration * (Boosted ? 2.5f : 1) : 1.6f) * Time.fixedDeltaTime);
+                    float accel = acceleration * (InVR ? vrAccelerationScale : 1) * (Boosted ? (InVR ? 1.5f : 2.5f) : 1);
+                    speed = Mathf.MoveTowards(speed, target, (i.throttle > .01f ? accel : 1.6f) * Time.fixedDeltaTime);
                 }
                 if (speed > limit) speed = Mathf.MoveTowards(speed, limit, 24 * Time.fixedDeltaTime);
                 float desiredYaw=steer*Mathf.Clamp(speed/radius*Mathf.Rad2Deg,-maxYaw,maxYaw);
@@ -300,7 +305,7 @@ namespace KartLab
                 Vector3 velocity=Body.linearVelocity;
                 float into=Vector3.Dot(velocity,normal);if(into<0)velocity-=normal*into;
                 if(Grounded)velocity.y=Mathf.Min(velocity.y,0);
-                Body.linearVelocity=Vector3.ClampMagnitude(velocity,EffectiveTopSpeed*boostMultiplier);
+                Body.linearVelocity=Vector3.ClampMagnitude(velocity,EffectiveTopSpeed*BoostSpeedMultiplier);
             }
             if(!wall)return;
             Body.angularVelocity=Vector3.zero;

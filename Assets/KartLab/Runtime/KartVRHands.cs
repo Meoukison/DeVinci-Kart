@@ -390,7 +390,10 @@ namespace KartLab
                 held++;
             }
             wheelAngle = Mathf.Clamp(anchorAngle + sum / held, -range, range);
-            Steering = Mathf.Clamp(-wheelAngle / range, -1, 1);
+            // Zone morte au centre puis réponse progressive (plus douce près du centre).
+            float dead = Mathf.Clamp(motor.input.wheelDeadzoneDegrees, 0, range * .5f);
+            float magnitude = Mathf.InverseLerp(dead, range, Mathf.Abs(wheelAngle));
+            Steering = -Mathf.Sign(wheelAngle) * magnitude * (0.6f + 0.4f * magnitude);
         }
 
         float MeasureWheel()

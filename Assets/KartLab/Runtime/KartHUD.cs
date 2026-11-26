@@ -84,7 +84,7 @@ namespace KartLab
             GUI.Label(new Rect(460,y+20,520,35),"DRIVING SETUP",title);
             motor.assistedDriving=GUI.Toggle(new Rect(460,y+70,500,25),motor.assistedDriving," Assisted corner braking (recommended)");
             GUI.Label(new Rect(460,y+108,500,25),"Wheel rotation range  /  "+motor.input.wheelRange.ToString("F0")+"°",small);
-            motor.input.wheelRange=GUI.HorizontalSlider(new Rect(460,y+141,490,20),motor.input.wheelRange,35,100);
+            motor.input.wheelRange=GUI.HorizontalSlider(new Rect(460,y+141,490,20),motor.input.wheelRange,60,180);
             GUI.Label(new Rect(460,y+165,500,25),"Seat height",small);kartView.seatHeight=GUI.HorizontalSlider(new Rect(460,y+195,490,20),kartView.seatHeight,-.12f,.18f);
             GUI.Label(new Rect(460,y+220,500,25),"Wheel reach",small);kartView.wheelDistance=GUI.HorizontalSlider(new Rect(460,y+250,490,20),kartView.wheelDistance,-.12f,.15f);
             kartView.comfortVignette=GUI.Toggle(new Rect(460,y+281,500,25),kartView.comfortVignette," VR comfort vignette");

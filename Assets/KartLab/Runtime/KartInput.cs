@@ -16,7 +16,9 @@ namespace KartLab
     /// <summary>Two-hand virtual wheel; replace this adapter to integrate another input provider.</summary>
     public class KartInput : MonoBehaviour
     {
-        public float wheelRange = 65f;
+        public float wheelRange = 120f;
+        [Tooltip("VR : zone morte (degrés) au centre du volant, pour rouler droit sans micro-corrections.")]
+        public float wheelDeadzoneDegrees = 4f;
         public float steeringSmoothing = 8f;
         public DriveInput Current { get; private set; }
         public bool WheelHeld { get; private set; }
