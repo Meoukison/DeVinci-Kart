@@ -50,7 +50,11 @@ namespace KartLab
         public string LastEvent { get; private set; } = "READY TO DRIVE";
         public event Action<string> Feedback;
         public Pose SafePose { get; private set; }
-        public bool Resetting => resetUntil > Time.time;
+        public bool Resetting => resetUntil > Time.time || Rescuing;
+        /// <summary>Vrai pendant le repêchage par Lakitu (DeVinciKart.KartRescue) : le kart est porté, pas d'écran noir.</summary>
+        public bool Rescuing { get; set; }
+        /// <summary>Si défini et qu'il renvoie vrai, il prend en charge le retour sur la piste (repêchage animé au lieu du fondu au noir).</summary>
+        public static System.Func<KartMotor, bool> RescueHandler;
         readonly Dictionary<UnityEngine.Object, float> surfaces = new();
         readonly List<Vector2> slows = new();
         int skillMode;
@@ -276,10 +280,16 @@ namespace KartLab
         public void BeginReset()
         {
             if (Resetting) return;
+            if (RescueHandler != null && RescueHandler(this)) return;
             resetUntil = Time.time + .55f;
+            ClearForRescue();
+            Invoke(nameof(FinishReset), .25f); Notify("RETURNING TO CHECKPOINT");
+        }
+        /// <summary>Annule dérapage, bonus, ralentissements et vitesse avant un retour sur la piste.</summary>
+        public void ClearForRescue()
+        {
             skillMode = 0; Charge = 0; boostUntil = shieldUntil = protectedUntil = starUntil = frozenUntil = 0;
             slows.Clear(); surfaces.Clear(); wallNormals.Clear();stepContacts.Clear();supportedByContact=false;yawRate=0; Body.linearVelocity = Body.angularVelocity = Vector3.zero;
-            Invoke(nameof(FinishReset), .25f); Notify("RETURNING TO CHECKPOINT");
         }
         void FinishReset()
         { Body.position = SafePose.position; Body.rotation = SafePose.rotation; Body.linearVelocity = Vector3.zero; }

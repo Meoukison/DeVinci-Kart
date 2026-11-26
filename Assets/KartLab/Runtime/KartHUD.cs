@@ -193,7 +193,7 @@ namespace KartLab
             var skills=motor.GetComponent<KartRaceSkills>();
             if(skills&&skills.CountingDown&&!KartRaceSkills.CustomCountdownUI){Card(new Rect(650,h*.28f,140,110),Dark);GUI.Label(new Rect(650,h*.28f,140,110),skills.CountdownLabel,new GUIStyle(number){alignment=TextAnchor.MiddleCenter});}
             if(Time.timeScale==0)Settings(h);
-            if (motor.Resetting) {GUI.color=Color.black;GUI.DrawTexture(new Rect(0,0,1440,h),Texture2D.whiteTexture);GUI.color=Color.white;}
+            if (motor.Resetting && !motor.Rescuing) {GUI.color=Color.black;GUI.DrawTexture(new Rect(0,0,1440,h),Texture2D.whiteTexture);GUI.color=Color.white;}
         }
     }
 }

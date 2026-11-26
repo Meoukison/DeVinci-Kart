@@ -201,9 +201,7 @@ namespace DeVinciKart.EditorTools
             Vector3 S = Mod(-11f, 0f, -60f); S.y = CSGround(S.x, S.z, 0.5f);
             Prim(PrimitiveType.Cylinder, "Piedestal_Ange", mon, S + Vector3.up * 1.2f, new Vector3(6f, 1.2f, 6f), "Stone");
             PlaceFit("StatueAnge", mon, S + Vector3.up * 2.4f, YawTowards(S, Mod(-40f, 0f, -69f)), 11f).name = "Statue (Ange)";
-            var credit = Text3D(mon, "Quartier : \"city slicker\" par amogusstrikesback2 - CC-BY-4.0", Mod(-96f, 3.5f, 118f) + Vector3.up * 2f,
-                Quaternion.LookRotation(AxisEast), 0.3f, Color.white);
-            credit.name = "Credits_CC-BY";
+            // Crédit CC-BY du modèle : dans CREDITS.md (plus de texte flottant dans le décor).
         }
 
         /// <summary>Tunnel creusé sous la colline du parc (repère City Slicker, sous la racine en miroir).</summary>

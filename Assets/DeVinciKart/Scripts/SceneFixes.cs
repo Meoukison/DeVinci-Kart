@@ -16,6 +16,7 @@ namespace DeVinciKart
         const string QuarterPrefix = "Quartier_CitySlicker";
         const string BuildingMaterial = "t_city_buidings1";
         static readonly string[] DoubleSidedObjects = { "Murs_Bordure_Quartier" };
+        static readonly string[] HiddenObjects = { "Credits_CC-BY" };
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Install()
@@ -36,6 +37,8 @@ namespace DeVinciKart
                 {
                     if (System.Array.IndexOf(DoubleSidedObjects, t.name) >= 0) AddBackFaces(t.gameObject);
                     if (t.name.StartsWith(QuarterPrefix)) RemoveBuildings(t);
+                    // Crédit CC-BY affiché en 3D dans le décor : déplacé dans CREDITS.md.
+                    if (System.Array.IndexOf(HiddenObjects, t.name) >= 0) t.gameObject.SetActive(false);
                 }
             }
         }

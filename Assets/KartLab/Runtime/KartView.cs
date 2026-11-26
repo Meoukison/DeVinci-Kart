@@ -180,12 +180,13 @@ namespace KartLab
             if (cockpit) cockpit.SetActive(xr || !thirdPerson);
             if (exterior) exterior.SetActive(!xr && thirdPerson);
 
-            if (fadeQuad) fadeQuad.SetActive(motor.Resetting);
+            // Fondu au noir seulement pour l'ancien retour instantané ; le repêchage par Lakitu se voit en entier.
+            if (fadeQuad) fadeQuad.SetActive(motor.Resetting && !motor.Rescuing);
             // Vignette de confort : dans les virages, au turbo et pendant les fortes accélérations / freinages.
             float accel = Time.deltaTime > 0 ? Mathf.Abs(motor.Speed - previousSpeed) / Time.deltaTime : 0;
             previousSpeed = motor.Speed;
             accelerationBlend = Mathf.Lerp(accelerationBlend, accel, 1 - Mathf.Exp(-6 * Time.deltaTime));
-            if (vignetteQuad) vignetteQuad.SetActive(xr && comfortVignette && motor.Speed > 3 && (Mathf.Abs(motor.input.Current.steering) > .2f || motor.Boosted || accelerationBlend > 3f || motor.Drifting));
+            if (vignetteQuad) vignetteQuad.SetActive(xr && comfortVignette && motor.Speed > 3 && (Mathf.Abs(motor.input.Current.steering) > .2f || motor.Boosted || accelerationBlend > 3f || motor.Drifting) || xr && comfortVignette && motor.Rescuing);
         }
         void OnDestroy()
         {

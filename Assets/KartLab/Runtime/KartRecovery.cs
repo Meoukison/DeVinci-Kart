@@ -7,6 +7,14 @@ namespace KartLab
     {
         public TrackRoute route;
         public float offTrackDelay=1, stuckEdgeDelay=1.5f;
+        [Header("Repêchage seulement si vraiment perdu")]
+        [Tooltip("Rouler hors de la route (herbe, trottoir) est permis : repêchage seulement au-delà de cette distance (m) du bord, pendant farDelay.")]
+        public float lostDistance=14f, farDelay=2.5f;
+        [Tooltip("Tombé sous le niveau de la route de plus de fallDepth (m) pendant fallDelay (s) : trou, saut raté.")]
+        public float fallDepth=3f, fallDelay=.5f;
+        [Tooltip("En l'air plus longtemps que ça (s) : repêchage.")]
+        public float airborneDelay=3f;
+        float farTime,fallTime,airTime;
         public Pose LastRoadPose {get;private set;}
         public int RecoveryCount {get;private set;}
         KartMotor motor;
@@ -31,7 +39,7 @@ namespace KartLab
         void Update()
         {
             if((!route&&TrackRoute.All.Count==0)||!motor.Body||Time.timeScale==0)return;
-            if(motor.Resetting){outsideTime=stuckTime=0;graceUntil=Time.time+.3f;return;}
+            if(motor.Resetting){outsideTime=stuckTime=farTime=fallTime=airTime=0;graceUntil=Time.time+.3f;return;}
             if(!Closest(motor.Body.position,out Pose centre,out float distance,out float half))return;
             bool onRoad=distance<=half && Mathf.Abs(motor.Body.position.y-centre.position.y)<1.2f;
             // Once outside, freeze the last safe road projection; do not teleport to a later section.
@@ -43,10 +51,14 @@ namespace KartLab
             bool trying=input.throttle>.15f||input.brake>.15f;
             bool edge=distance>half-1.4f;
             stuckTime=onRoad&&edge&&trying&&motor.Speed<.7f?stuckTime+Time.deltaTime:0;
-            if(outsideTime<offTrackDelay&&stuckTime<stuckEdgeDelay)return;
+            // Sortir de la route ne suffit plus : seulement très loin, tombé, trop longtemps en l'air ou coincé.
+            farTime=distance>half+lostDistance?farTime+Time.deltaTime:0;
+            fallTime=motor.Body.position.y<centre.position.y-fallDepth?fallTime+Time.deltaTime:0;
+            airTime=motor.Grounded?0:airTime+Time.deltaTime;
+            if(farTime<farDelay&&fallTime<fallDelay&&airTime<airborneDelay&&stuckTime<stuckEdgeDelay)return;
             motor.SetCheckpoint(LastRoadPose.position,LastRoadPose.rotation);
             motor.BeginReset();motor.Notify("RETURNING TO TRACK");RecoveryCount++;
-            outsideTime=stuckTime=0;
+            outsideTime=stuckTime=farTime=fallTime=airTime=0;
         }
     }
 }
