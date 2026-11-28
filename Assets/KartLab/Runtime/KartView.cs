@@ -74,9 +74,9 @@ namespace KartLab
             if(!motor.input.useExternalInput)
             {
                 // Version 2 des réglages : volant VR moins nerveux (120°) et vignette de confort réactivée.
-                if(PlayerPrefs.GetInt("KartPrefsVersion",0)<2){PlayerPrefs.SetFloat("KartWheelRange",120);PlayerPrefs.SetInt("KartComfort",1);PlayerPrefs.SetInt("KartPrefsVersion",2);PlayerPrefs.Save();}
+                if(PlayerPrefs.GetInt("KartPrefsVersion",0)<3){PlayerPrefs.SetFloat("KartWheelRange",90);PlayerPrefs.SetInt("KartComfort",PlayerPrefs.GetInt("KartComfort",1));PlayerPrefs.SetInt("KartPrefsVersion",3);PlayerPrefs.Save();}
                 motor.assistedDriving=PlayerPrefs.GetInt("KartAssist",1)==1;seatHeight=0;wheelDistance=0;   // siège verrouillé
-                motor.input.wheelRange=PlayerPrefs.GetFloat("KartWheelRange",120);comfortVignette=PlayerPrefs.GetInt("KartComfort",1)==1;
+                motor.input.wheelRange=PlayerPrefs.GetFloat("KartWheelRange",90);comfortVignette=PlayerPrefs.GetInt("KartComfort",1)==1;
             }
             fadeQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
             fadeQuad.name = "Reset fade";

@@ -32,7 +32,7 @@ namespace KartLab
             foreach (var r in model.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             // mise à l'échelle et centrage d'après les bornes réelles du modèle
             model.transform.localPosition = Vector3.zero; model.transform.localRotation = Quaternion.identity; model.transform.localScale = Vector3.one;
-            var renderers = model.GetComponentsInChildren<Renderer>(true);
+            var renderers = MeshRenderers(model);
             if (renderers.Length > 0)
             {
                 var b = renderers[0].bounds; foreach (var r in renderers) b.Encapsulate(r.bounds);
@@ -52,20 +52,45 @@ namespace KartLab
             return root;
         }
 
+        /// <summary>
+        /// Seulement les vrais maillages : la traînée (TrailRenderer) ou les particules ont des bornes
+        /// qui peuvent aller jusqu'à l'origine du monde, ce qui rendait la carapace gigantesque.
+        /// </summary>
+        static Renderer[] MeshRenderers(GameObject go)
+        {
+            var list = new List<Renderer>();
+            foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+                if (r is MeshRenderer || r is SkinnedMeshRenderer) list.Add(r);
+            return list.ToArray();
+        }
+
+        /// <summary>Taille (plus grande dimension, m) de la carapace lancée.</summary>
+        public const float ShellSize = .55f;
+
         /// <summary>Cache le visuel d'origine d'un objet instancié (carapace, banane…) et y met le modèle personnalisé.</summary>
         public static void Reskin(GameObject spawned, ItemKind kind)
         {
             if (!spawned || !Prefab(kind)) return;
-            var renderers = spawned.GetComponentsInChildren<Renderer>();
+            var renderers = MeshRenderers(spawned);
             if (renderers.Length == 0) return;
             var b = renderers[0].bounds; foreach (var r in renderers) b.Encapsulate(r.bounds);
             foreach (var r in renderers) r.enabled = false;
+            var proj = spawned.GetComponent<KartProjectile>();
+            if (proj)
+            {
+                // Carapace : taille fixe, centrée sur la carapace (elle tourne sur elle-même autour de ce centre).
+                Transform parent = proj.spinningArt ? proj.spinningArt : spawned.transform;
+                var center = new GameObject("Ancre_Modele").transform;
+                center.SetParent(parent, false);
+                center.position = spawned.transform.position;
+                Spawn(kind, center, ShellSize);
+                return;
+            }
             var anchor = new GameObject("Ancre_Modele").transform;
             anchor.SetParent(spawned.transform, false);
-            var proj = spawned.GetComponent<KartProjectile>();
-            bool onGround = !proj;   // banane posée : bas du modèle sur le bas du visuel d'origine (au ras du sol)
-            anchor.position = onGround ? new Vector3(b.center.x, b.min.y, b.center.z) : b.center;
-            Spawn(kind, proj && proj.spinningArt ? proj.spinningArt : anchor, Mathf.Max(.3f, Mathf.Max(b.size.x, b.size.y, b.size.z)), onGround);
+            // banane posée : bas du modèle sur le bas du visuel d'origine (au ras du sol)
+            anchor.position = new Vector3(b.center.x, b.min.y, b.center.z);
+            Spawn(kind, anchor, Mathf.Clamp(Mathf.Max(b.size.x, b.size.y, b.size.z), .3f, 1.5f), true);
         }
     }
 }

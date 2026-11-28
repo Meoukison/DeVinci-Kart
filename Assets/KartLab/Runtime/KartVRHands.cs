@@ -10,8 +10,10 @@ namespace KartLab
     /// <summary>
     /// Mains VR du pilote (Meta Quest, manettes Touch).
     /// Bouton de prise (grip) près du volant : la main tient le volant, à une ou deux mains.
-    /// Bouton de prise près de l'objet du tableau de bord ou d'un objet physique : la main l'attrape,
-    /// et le relâcher le lance avec la vitesse de la main.
+    /// Objet de course (support à gauche du volant) : on le prend avec la main gauche (bouton de prise).
+    /// Carapace / banane : il suffit de lâcher le bouton de prise pour le lancer ou le poser.
+    /// Champignon / étoile : on l'active avec la gâchette gauche (index) pendant qu'on le tient.
+    /// Objet physique : la main l'attrape, et le relâcher le lance avec la vitesse de la main.
     /// Ajouté automatiquement par KartView sur le kart du joueur.
     /// </summary>
     [DefaultExecutionOrder(50)]
@@ -19,9 +21,11 @@ namespace KartLab
     {
         [Header("Volant")]
         [Tooltip("Distance (m) au-delà du bord du volant dans laquelle une main peut encore l'attraper.")]
-        public float wheelGrabMargin = .14f;
+        public float wheelGrabMargin = .2f;
         [Tooltip("Distance (m) devant / derrière le plan du volant tolérée pour l'attraper.")]
-        public float wheelDepthTolerance = .16f;
+        public float wheelDepthTolerance = .22f;
+        [Tooltip("Une main seule : en dessous de cette part du rayon (main près du centre), on suit la rotation du poignet plutôt que la position.")]
+        public float wheelTwistBelow = .7f;
         [Tooltip("Angle (degrés, 0 = 3 h, 90 = midi) où se pose la main gauche sur la jante. 150 = 10 h.")]
         public float wheelLeftClock = 150f;
         [Tooltip("Angle (degrés) où se pose la main droite sur la jante. 30 = 2 h.")]
@@ -30,10 +34,12 @@ namespace KartLab
         [Header("Objets")]
         [Tooltip("Rayon (m) autour de l'objet du tableau de bord pour l'attraper.")]
         public float itemGrabRadius = .2f;
-        [Tooltip("Rayon (m) pour la main droite : l'objet attend dans son support à droite du volant.")]
-        public float rightHandItemRadius = .3f;
-        [Tooltip("Position du support d'objet dans le kart en VR (à droite du volant, à portée de la main droite).")]
-        public Vector3 vrItemHolderPosition = new Vector3(.32f, .70f, .22f);
+        [Tooltip("Rayon (m) pour la main gauche : l'objet attend dans son support à gauche du volant.")]
+        public float leftHandItemRadius = .3f;
+        [Tooltip("Position du support d'objet dans le kart en VR (à gauche du volant, à portée de la main gauche).")]
+        public Vector3 vrItemHolderPosition = new Vector3(-.32f, .70f, .22f);
+        [Tooltip("Gâchette gauche : seuil (0-1) pour activer le champignon / l'étoile tenu en main.")]
+        public float itemTriggerThreshold = .55f;
         [Tooltip("Rayon (m) autour de la main pour attraper un objet physique (Rigidbody).")]
         public float objectGrabRadius = .12f;
         public float maxObjectMass = 25f;
@@ -61,6 +67,17 @@ namespace KartLab
 
         public bool OnWheel => hands != null && (hands[0].mode == Mode.Wheel || hands[1].mode == Mode.Wheel);
         public bool HoldingItem => hands != null && (hands[0].mode == Mode.Item || hands[1].mode == Mode.Item);
+        /// <summary>
+        /// Vrai quand la main gauche tient un champignon / une étoile : sa gâchette sert alors à l'activer,
+        /// et KartInput ne s'en sert plus pour freiner.
+        /// </summary>
+        public bool LeftTriggerOnItem => hands != null &&
+            (holdBrakeUntilTriggerUp || hands[0].mode == Mode.Item && hands[0].triggerArmed && inventory && IsActivated(inventory.Held));
+        // Après avoir activé un champignon, la gâchette encore enfoncée ne doit pas freiner.
+        bool holdBrakeUntilTriggerUp;
+
+        /// <summary>Objets qu'on ne lance pas : ils s'activent à la gâchette.</summary>
+        static bool IsActivated(ItemKind kind) => kind == ItemKind.Mushroom || kind == ItemKind.GoldenMushroom || kind == ItemKind.Star;
         /// <summary>Braquage demandé par les mains sur le volant, de -1 (gauche) à 1 (droite).</summary>
         public float Steering { get; private set; }
 
@@ -72,10 +89,13 @@ namespace KartLab
             public float side;
             public XRDevice device;
             public bool tracked, grip, previousGrip;
+            public float trigger;
+            public bool triggerArmed;          // la gâchette a été relâchée depuis la prise de l'objet
             public Vector3 position;           // monde
             public Quaternion rotation = Quaternion.identity;
             public Mode mode;
-            public float grabAngle;
+            public float prevAngle;            // angle de la main autour du centre du volant, image précédente
+            public Quaternion prevTwist;       // orientation de la manette dans le repère du kart, image précédente
             public Vector3 rimOnWheel;         // point d'accroche, repère local du volant
             public Rigidbody body;
             public bool bodyWasKinematic;
@@ -97,7 +117,9 @@ namespace KartLab
         KartCockpit cockpit;
         KartInventory inventory;
         Transform wheel;
-        float wheelRadius = .17f, wheelAngle, anchorAngle;
+        float wheelRadius = .17f, wheelAngle;
+        float pairPrevAngle;
+        bool pairValid;
         Matrix4x4 trackingToKart = Matrix4x4.identity;
         bool haveTracking;
         Material skin, glove;
@@ -126,8 +148,9 @@ namespace KartLab
         ItemKind lastHeld;
 
         /// <summary>
-        /// En VR, l'objet obtenu attend dans un support lumineux à droite du volant :
-        /// on le prend avec la main droite (bouton de prise), puis on le lance ou on le lâche pour l'utiliser.
+        /// En VR, l'objet obtenu attend dans un support lumineux à gauche du volant :
+        /// on le prend avec la main gauche (bouton de prise), puis on le lâche (carapace, banane)
+        /// ou on appuie sur la gâchette gauche (champignon, étoile).
         /// </summary>
         void BuildItemHolder()
         {
@@ -159,13 +182,15 @@ namespace KartLab
                 if (hand.grip && !hand.previousGrip) TryGrab(hand);
                 else if (!hand.grip && hand.previousGrip) Release(hand, true);
                 hand.previousGrip = hand.grip;
+                if (hand.mode == Mode.Item) UpdateHeldItem(hand);
             }
+            if (holdBrakeUntilTriggerUp && hands[0].trigger < itemTriggerThreshold * .5f) holdBrakeUntilTriggerUp = false;
             UpdateWheel();
 
-            // Petite vibration dans la main droite quand un objet arrive dans le support.
+            // Petite vibration dans la main gauche quand un objet arrive dans le support.
             if (inventory && active)
             {
-                if (inventory.Held != ItemKind.None && lastHeld == ItemKind.None && !inventory.Rolling) Pulse(hands[1], .4f, .1f);
+                if (inventory.Held != ItemKind.None && lastHeld == ItemKind.None && !inventory.Rolling) Pulse(hands[0], .4f, .1f);
                 lastHeld = inventory.Rolling ? ItemKind.None : inventory.Held;
             }
 
@@ -204,6 +229,7 @@ namespace KartLab
             float gripAxis = hand.device.TryGetFeatureValue(CommonUsages.grip, out float ga) ? ga : 0;
             // Petite hystérésis pour ne pas lâcher le volant en relâchant légèrement la pression.
             hand.grip = gripButton || gripAxis > (hand.previousGrip ? .35f : .6f);
+            hand.trigger = hand.device.TryGetFeatureValue(CommonUsages.trigger, out float tv) ? tv : 0;
             if (!hand.tracked) return;
             Vector3 local = trackingToKart.MultiplyPoint3x4(p);
             hand.position = motor.transform.TransformPoint(local);
@@ -244,15 +270,18 @@ namespace KartLab
         {
             Hand other = hand == hands[0] ? hands[1] : hands[0];
 
-            // 1. L'objet du tableau de bord (carapace, banane, champignon...).
-            //    Main droite : comme pour le volant, il suffit d'appuyer sur la prise (grip) avec la main hors du volant,
-            //    l'objet vient dans la main ; près du support, ça marche aussi. Main gauche : seulement près du support.
-            bool itemReady = inventory && !inventory.Rolling && inventory.Held != ItemKind.None && other.mode != Mode.Item;
-            bool nearHolder = cockpit && cockpit.heldMount && Vector3.Distance(hand.position, cockpit.heldMount.position) < (hand.side > 0 ? rightHandItemRadius : itemGrabRadius);
-            bool rightHandFree = hand.side > 0 && !(wheel && NearWheel(hand.position, out _));
-            if (itemReady && (nearHolder || rightHandFree))
+            // 1. L'objet du support (carapace, banane, champignon...) : main gauche seulement.
+            //    Il suffit d'appuyer sur la prise (grip) avec la main gauche hors du volant, l'objet vient dans la main ;
+            //    près du support, ça marche aussi.
+            bool leftHand = hand.side < 0;
+            bool itemReady = leftHand && inventory && !inventory.Rolling && inventory.Held != ItemKind.None && other.mode != Mode.Item;
+            bool nearHolder = cockpit && cockpit.heldMount && Vector3.Distance(hand.position, cockpit.heldMount.position) < leftHandItemRadius;
+            bool leftHandFree = !(wheel && NearWheel(hand.position, out _));
+            if (itemReady && (nearHolder || leftHandFree))
             {
                 hand.mode = Mode.Item;
+                // Si on freinait déjà en prenant l'objet, il faut relâcher la gâchette avant de pouvoir l'activer.
+                hand.triggerArmed = hand.trigger < itemTriggerThreshold * .5f;
                 hand.itemVisual = MakeItemVisual(hand);
                 cockpit.itemInHand = true;
                 Pulse(hand, .35f, .08f);
@@ -317,7 +346,8 @@ namespace KartLab
                     hand.mode = Mode.Free;
                     if (hand.itemVisual) Destroy(hand.itemVisual);
                     if (cockpit) cockpit.itemInHand = false;
-                    if (throwIt && inventory && inventory.Throw(hand.position, HandVelocity(hand) * throwMultiplier))
+                    // Champignon / étoile : lâcher ne fait rien, l'objet retourne dans son support.
+                    if (throwIt && inventory && !IsActivated(inventory.Held) && inventory.Throw(hand.position, HandVelocity(hand) * throwMultiplier))
                         Pulse(hand, .6f, .12f);
                     break;
                 case Mode.Object:
@@ -338,6 +368,32 @@ namespace KartLab
                     hand.body = null;
                     break;
             }
+        }
+
+        /// <summary>
+        /// Objet tenu : gâchette (index) de la main qui le tient pour activer un champignon / une étoile.
+        /// Le champignon doré reste en main tant qu'il lui reste des turbos.
+        /// </summary>
+        void UpdateHeldItem(Hand hand)
+        {
+            if (!inventory || inventory.Held == ItemKind.None || inventory.Rolling)
+            {
+                // Objet utilisé autrement (bouton X...) : la main se vide.
+                Release(hand, false);
+                return;
+            }
+            if (!IsActivated(inventory.Held)) return;
+            if (!hand.triggerArmed)
+            {
+                if (hand.trigger < itemTriggerThreshold * .5f) hand.triggerArmed = true;
+                return;
+            }
+            if (hand.trigger < itemTriggerThreshold) return;
+            hand.triggerArmed = false;
+            holdBrakeUntilTriggerUp = true;
+            if (!inventory.Use()) return;
+            Pulse(hand, .6f, .12f);
+            if (inventory.Held == ItemKind.None) Release(hand, false);
         }
 
         void HoldBody(Hand hand)
@@ -384,7 +440,7 @@ namespace KartLab
         {
             local = WheelLocal(world);
             float planar = new Vector2(local.x, local.y).magnitude;
-            return planar < wheelRadius + wheelGrabMargin && planar > wheelRadius * .25f && Mathf.Abs(local.z) < wheelDepthTolerance;
+            return planar < wheelRadius + wheelGrabMargin && planar > wheelRadius * .1f && Mathf.Abs(local.z) < wheelDepthTolerance;
         }
 
         Vector3 RimPoint(Vector3 world)
@@ -402,13 +458,42 @@ namespace KartLab
             return Mathf.Atan2(local.y, local.x) * Mathf.Rad2Deg;
         }
 
-        /// <summary>Quand une main prend ou lâche le volant, repart de l'angle actuel pour éviter tout à-coup.</summary>
+        /// <summary>Quand une main prend ou lâche le volant : on repart des positions actuelles, sans à-coup.</summary>
         void ReanchorWheel()
         {
-            anchorAngle = wheelAngle;
-            foreach (var hand in hands) if (hand.mode == Mode.Wheel) hand.grabAngle = HandAngle(hand);
+            foreach (var hand in hands) if (hand.mode == Mode.Wheel) StartTracking(hand);
+            pairValid = false;
         }
 
+        void StartTracking(Hand hand)
+        {
+            hand.prevAngle = HandAngle(hand);
+            hand.prevTwist = KartLocalRotation(hand);
+        }
+
+        Quaternion KartLocalRotation(Hand hand) => Quaternion.Inverse(motor.transform.rotation) * hand.rotation;
+
+        /// <summary>Axe du volant (vers l'avant, à travers le volant) dans le repère du kart.</summary>
+        Vector3 WheelAxisKart => Quaternion.Inverse(motor.transform.rotation) * (WheelRest * Vector3.forward);
+
+        /// <summary>Rotation de la manette autour de l'axe du volant depuis l'image précédente (degrés).</summary>
+        float TwistDelta(Hand hand, Quaternion current)
+        {
+            Quaternion delta = current * Quaternion.Inverse(hand.prevTwist);
+            Vector3 axis = WheelAxisKart.normalized;
+            float along = Vector3.Dot(new Vector3(delta.x, delta.y, delta.z), axis);
+            float angle = 2f * Mathf.Atan2(along, delta.w) * Mathf.Rad2Deg;
+            return Mathf.DeltaAngle(0, angle);
+        }
+
+        /// <summary>
+        /// Le volant tourne exactement comme les mains, image par image :
+        /// - deux mains : angle de la ligne main gauche → main droite (très stable : avancer, reculer
+        ///   ou écarter les mains ne fait pas tourner le volant) ;
+        /// - une main près de la jante : sa position autour du centre ;
+        /// - une main près du centre : la rotation du poignet.
+        /// Le volant affiché suit cet angle directement (sans retard), et le braquage du kart lui est proportionnel.
+        /// </summary>
         void UpdateWheel()
         {
             float range = Mathf.Max(10, motor.input.wheelRange);
@@ -417,21 +502,49 @@ namespace KartLab
                 // Le volant revient au centre avec le braquage du kart.
                 wheelAngle = -motor.input.Current.steering * range;
                 Steering = 0;
+                pairValid = false;
+                if (cockpit) cockpit.handsOnWheel = false;
                 return;
             }
-            float sum = 0;
-            int held = 0;
-            foreach (var hand in hands)
+
+            float delta;
+            bool both = hands[0].mode == Mode.Wheel && hands[1].mode == Mode.Wheel;
+            if (both)
             {
-                if (hand.mode != Mode.Wheel) continue;
-                sum += Mathf.DeltaAngle(hand.grabAngle, HandAngle(hand));
-                held++;
+                Vector3 l = WheelLocal(hands[0].position), r = WheelLocal(hands[1].position);
+                Vector2 span = new(r.x - l.x, r.y - l.y);
+                float pairAngle = Mathf.Atan2(span.y, span.x) * Mathf.Rad2Deg;
+                // Mains trop proches l'une de l'autre : la ligne entre elles n'est pas fiable.
+                delta = pairValid && span.magnitude > wheelRadius * .5f ? Mathf.DeltaAngle(pairPrevAngle, pairAngle) : 0;
+                pairPrevAngle = pairAngle;
+                pairValid = span.magnitude > wheelRadius * .5f;
+                foreach (var hand in hands) { hand.prevAngle = HandAngle(hand); hand.prevTwist = KartLocalRotation(hand); }
             }
-            wheelAngle = Mathf.Clamp(anchorAngle + sum / held, -range, range);
-            // Zone morte au centre puis réponse progressive (plus douce près du centre).
+            else
+            {
+                pairValid = false;
+                var hand = hands[0].mode == Mode.Wheel ? hands[0] : hands[1];
+                Vector3 local = WheelLocal(hand.position);
+                float radius = new Vector2(local.x, local.y).magnitude;
+                float angle = HandAngle(hand);
+                Quaternion twist = KartLocalRotation(hand);
+                float positional = Mathf.DeltaAngle(hand.prevAngle, angle);
+                float wrist = TwistDelta(hand, twist);
+                float trust = Mathf.InverseLerp(wheelRadius * .3f, wheelRadius * Mathf.Max(.35f, wheelTwistBelow), radius);
+                delta = Mathf.Lerp(wrist, positional, trust);
+                hand.prevAngle = angle;
+                hand.prevTwist = twist;
+            }
+            // Un saut énorme en une image = perte de suivi de la manette : on l'ignore.
+            if (Mathf.Abs(delta) > 45f) delta = 0;
+            wheelAngle = Mathf.Clamp(wheelAngle + delta, -range, range);
+
+            // Braquage proportionnel à l'angle du volant, avec une toute petite zone morte au centre.
             float dead = Mathf.Clamp(motor.input.wheelDeadzoneDegrees, 0, range * .5f);
             float magnitude = Mathf.InverseLerp(dead, range, Mathf.Abs(wheelAngle));
-            Steering = -Mathf.Sign(wheelAngle) * magnitude * (0.6f + 0.4f * magnitude);
+            Steering = -Mathf.Sign(wheelAngle) * magnitude;
+
+            if (cockpit) { cockpit.handsOnWheel = true; cockpit.handWheelAngle = wheelAngle; }
         }
 
         float MeasureWheel()

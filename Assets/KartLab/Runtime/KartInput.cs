@@ -16,9 +16,10 @@ namespace KartLab
     /// <summary>Two-hand virtual wheel; replace this adapter to integrate another input provider.</summary>
     public class KartInput : MonoBehaviour
     {
-        public float wheelRange = 120f;
+        [Tooltip("VR : angle du volant (degrés, de chaque côté) pour braquer à fond.")]
+        public float wheelRange = 90f;
         [Tooltip("VR : zone morte (degrés) au centre du volant, pour rouler droit sans micro-corrections.")]
-        public float wheelDeadzoneDegrees = 4f;
+        public float wheelDeadzoneDegrees = 2f;
         public float steeringSmoothing = 8f;
         public DriveInput Current { get; private set; }
         public bool WheelHeld { get; private set; }
@@ -78,10 +79,13 @@ namespace KartLab
                 // Gâchette droite : accélérer. Gâchette gauche : freiner puis reculer.
                 input.throttle = rightTracked ? Trigger(r) : 0;
                 // Lâcher le volant ou perdre le suivi : le braquage revient doucement au centre.
-                float smoothing = WheelHeld && useHands ? steeringSmoothing * 2.5f : steeringSmoothing;
-                steering = Mathf.Lerp(steering, target, 1 - Mathf.Exp(-smoothing * Time.unscaledDeltaTime));
+                // Mains sur le volant : réponse directe (pas de lissage, le volant suit déjà les mains).
+                if (WheelHeld && useHands) steering = target;
+                else steering = Mathf.Lerp(steering, target, 1 - Mathf.Exp(-steeringSmoothing * Time.unscaledDeltaTime));
                 input.steering = steering;
-                input.brake = leftTracked ? Trigger(l) : 0;
+                // Champignon / étoile tenu dans la main gauche : sa gâchette l'active au lieu de freiner.
+                bool triggerOnItem = useHands && hands.LeftTriggerOnItem;
+                input.brake = leftTracked && !triggerOnItem ? Trigger(l) : 0;
                 input.skill = rightTracked && Button(r, CommonUsages.primaryButton);
                 input.use = leftTracked && Button(l, CommonUsages.primaryButton);
                 input.backward=l.TryGetFeatureValue(CommonUsages.primary2DAxis,out Vector2 stick)&&stick.y<-.5f;

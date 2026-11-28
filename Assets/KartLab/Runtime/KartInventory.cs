@@ -79,7 +79,7 @@ namespace KartLab
         }
         /// <summary>
         /// Lancer à la main (VR) : la carapace / la fleur partent dans la direction du geste,
-        /// la banane tombe là où on la jette. Champignon et étoile s'activent au lâcher.
+        /// la banane tombe là où on la jette. (Champignon et étoile : en VR ils s'activent à la gâchette, voir KartVRHands.)
         /// </summary>
         public bool Throw(Vector3 origin, Vector3 velocity)
         {

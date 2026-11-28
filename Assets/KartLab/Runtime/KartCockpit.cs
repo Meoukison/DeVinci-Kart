@@ -19,6 +19,9 @@ namespace KartLab
         public Vector3 wheelPosition=new(0,.771f,.321f);
         /// <summary>Vrai quand une main VR tient l'objet : on le cache sur le tableau de bord.</summary>
         [System.NonSerialized] public bool itemInHand;
+        /// <summary>VR : les mains tiennent le volant, il prend exactement l'angle des mains (degrés).</summary>
+        [System.NonSerialized] public bool handsOnWheel;
+        [System.NonSerialized] public float handWheelAngle;
         float steeringAngle, roll;
         Vector3[] itemBaseScales;
         bool wasRolling; float landedAt = -9f;
@@ -41,7 +44,8 @@ namespace KartLab
             float dt=Time.deltaTime;
             // En VR, le volant tourne d'autant que les mains (plage de braquage réglable).
             float lockDegrees=motor.input&&motor.input.XRActive?motor.input.wheelRange:85;
-            steeringAngle=Mathf.Lerp(steeringAngle,-motor.Steering*lockDegrees,1-Mathf.Exp(-12*dt));
+            // Mains sur le volant : il suit les mains sans retard (sinon on « lâche » visuellement le volant).
+            steeringAngle=handsOnWheel?handWheelAngle:Mathf.Lerp(steeringAngle,-motor.Steering*lockDegrees,1-Mathf.Exp(-12*dt));
             if(wheel) {wheel.localPosition=wheelPosition+Vector3.forward*view.wheelDistance;wheel.localRotation=Quaternion.Euler(45,0,0)*Quaternion.Euler(0,0,steeringAngle);}
             if(wheel&&exteriorWheel){exteriorWheel.localPosition=wheel.localPosition;exteriorWheel.localRotation=wheel.localRotation;}
             UpdateColumn(column);UpdateColumn(exteriorColumn);

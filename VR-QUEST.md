@@ -41,8 +41,9 @@ Le test se fait directement depuis Unity avec **Play**, avec le Quest relié au 
 | Freiner / reculer | **Gâchette gauche** : freine, puis recule dès que le kart est arrêté |
 | Tenir le volant | **Bouton de prise** (sur le côté, majeur) avec la main sur le volant, une ou deux mains |
 | Tourner | Tourner le volant avec les mains, comme un vrai |
-| Attraper l'objet | Bouton de prise avec la main près de l'objet qui tourne sur le tableau de bord |
-| Lancer l'objet | Faire le geste de lancer et **lâcher le bouton de prise** |
+| Attraper l'objet | **Main gauche** : bouton de prise, main hors du volant (l'objet attend dans son support à gauche du volant) |
+| Lancer / poser carapace ou banane | Faire le geste et **lâcher le bouton de prise** gauche |
+| Utiliser champignon ou étoile | En le tenant dans la main gauche, appuyer sur la **gâchette gauche** (index) |
 | Objet de test | **X** sans objet en réserve : donne un objet au hasard (mode test) |
 | Utiliser l'objet sans le lancer à la main | **X** quand un objet est en réserve (stick gauche vers le bas + X : vers l'arrière) |
 | Dérapage / saut chargé | **A** |
@@ -55,7 +56,9 @@ Lancer à la main :
 - **Carapace verte** et **fleur de glace** : elles partent dans la direction du geste
   (devant, sur le côté ou derrière).
 - **Banane** : elle tombe à l'endroit où on la jette. Si on la lâche sans geste, elle est posée derrière le kart.
-- **Champignon** et **étoile** : ils s'activent dès qu'on les lâche.
+- **Champignon**, **champignon doré** et **étoile** : on ne les lance pas. On les tient dans la main gauche et on appuie
+  sur la gâchette gauche pour les activer (elle ne freine pas pendant ce temps). Le champignon doré reste en main
+  tant qu'il lui reste des turbos : une pression par turbo. Si on lâche le bouton de prise, l'objet retourne dans son support.
 - Les objets physiques à portée de main (avec un Rigidbody non cinématique, moins de 25 kg)
   peuvent aussi être attrapés et lancés.
 
@@ -68,7 +71,9 @@ sans les mains sur le volant.
 Sur le kart joueur en Play (composant **Kart VR Hands**, ajouté automatiquement) :
 
 - `Wheel Grab Margin` / `Wheel Depth Tolerance` : à quelle distance du volant la main l'attrape.
-- `Item Grab Radius` : distance pour attraper l'objet du tableau de bord.
+- `Left Hand Item Radius` : distance pour attraper l'objet dans son support (main gauche).
+- `Vr Item Holder Position` : position du support d'objet (à gauche du volant).
+- `Item Trigger Threshold` : pression de gâchette gauche pour activer un champignon / une étoile.
 - `Throw Multiplier` : force des lancers.
 - `Test Item On X` : **à décocher pour une vraie course**.
 
