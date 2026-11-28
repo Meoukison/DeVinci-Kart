@@ -24,7 +24,8 @@ namespace DeVinciKart
 
         void Start()
         {
-            kart = FindAnyObjectByType<KartMotor>();
+            kart = RivalRaceDirector.FindPlayer();
+            if (!kart) kart = FindAnyObjectByType<KartMotor>();
             arrow = MakeArrow(64);
             if (showCockpitPanel && kart && map) BuildPanel();
         }
@@ -96,6 +97,22 @@ namespace DeVinciKart
             float w = Mathf.Min(screenWidth, Screen.width * 0.32f), h = w * map.height / (float)map.width;
             var r = new Rect(16f, Screen.height - h - 16f, w, h);
             GUI.DrawTexture(r, map, ScaleMode.StretchToFill, true);
+            // pilotes IA : pastilles de couleur
+            var rivals = RivalRaceDirector.Instance;
+            if (rivals)
+            {
+                if (!dot) dot = MakeDot(32);
+                float ds = Mathf.Max(10f, w * 0.032f);
+                var saveColor = GUI.color;
+                foreach (var rv in rivals.Rivals)
+                {
+                    if (!rv) continue;
+                    Vector2 ruv = UV(rv.transform.position);
+                    GUI.color = rv.Pilot.paint;
+                    GUI.DrawTexture(new Rect(r.x + ruv.x * w - ds / 2f, r.y + (1f - ruv.y) * h - ds / 2f, ds, ds), dot);
+                }
+                GUI.color = saveColor;
+            }
             Vector2 uv = UV(KartPos);
             Vector2 c = new Vector2(r.x + uv.x * w, r.y + (1f - uv.y) * h);
             float s = Mathf.Max(18f, w * 0.06f);
@@ -103,6 +120,23 @@ namespace DeVinciKart
             GUIUtility.RotateAroundPivot(90f - Heading(), c);
             GUI.DrawTexture(new Rect(c.x - s / 2f, c.y - s / 2f, s, s), arrow);
             GUI.matrix = saved;
+        }
+
+        Texture2D dot;
+
+        /// <summary>Pastille blanche cerclée de noir (teintée par GUI.color).</summary>
+        static Texture2D MakeDot(int n)
+        {
+            var t = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            var px = new Color32[n * n];
+            for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                float d = new Vector2(x + .5f - n / 2f, y + .5f - n / 2f).magnitude / (n / 2f);
+                px[y * n + x] = d > 1f ? new Color32(0, 0, 0, 0) : d > .72f ? new Color32(20, 20, 20, 255) : new Color32(255, 255, 255, 255);
+            }
+            t.SetPixels32(px); t.Apply();
+            return t;
         }
 
         /// <summary>Flèche rouge cerclée de blanc, pointe vers le haut.</summary>

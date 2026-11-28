@@ -1,0 +1,4 @@
+Modèles d'origine des 9 pilotes IA (un dossier par pilote).
+Unity : menu DeVinci Kart > Rivaux IA > Reconvertir les pilotes avec Blender
+-> Blender (Backup_Modeles/pilotes.py) les assoit dans le kart et écrit Assets/Resources/Pilotes/<Nom>.glb.
+Ce dossier est hors de Assets/ : Unity ne l'importe pas.

@@ -129,6 +129,7 @@ namespace KartLab
         static float Axis(XRDevice d, InputFeatureUsage<float> feature) => d.TryGetFeatureValue(feature, out float v) ? v : 0;
         public void Haptic(float amplitude = .25f, float duration = .1f)
         {
+            if (useExternalInput) return;   // karts IA : ne pas faire vibrer les manettes du joueur
             foreach (var node in new[] { XRNode.LeftHand, XRNode.RightHand })
             {
                 var d = InputDevices.GetDeviceAtXRNode(node);

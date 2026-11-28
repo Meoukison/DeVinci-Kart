@@ -1,0 +1,11 @@
+Model Information:
+* title:	LM3 - Princess Peach Toadstool
+* source:	https://sketchfab.com/3d-models/lm3-princess-peach-toadstool-fb1804c5a16e4e8f942ed22dc3a3f47b
+* author:	kingston.shamily (https://sketchfab.com/kingston.shamily)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "LM3 - Princess Peach Toadstool" (https://sketchfab.com/3d-models/lm3-princess-peach-toadstool-fb1804c5a16e4e8f942ed22dc3a3f47b) by kingston.shamily (https://sketchfab.com/kingston.shamily) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

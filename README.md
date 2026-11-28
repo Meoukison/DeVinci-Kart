@@ -16,6 +16,9 @@ Jeu de kart en réalité virtuelle (Unity 6000.6.3f1, URP).
   (Pôle Léonard de Vinci → Le Pouce → statue → sous la Grande Arche → pont → Terrasses de Nanterre → Campus du Parc).
   Les positions et les échelles se règlent en haut du fichier.
 
+- `Assets/DeVinciKart/Scripts/Rivaux` : 9 pilotes IA (Mario, Luigi, Peach…) qui partent devant le joueur
+  et restent groupés autour de lui pendant toute la course. Voir `RIVAUX-IA.md`.
+
 ## Travailler à plusieurs
 - Avant de commencer : **Fetch** puis **Pull**.
 - Une branche par fonctionnalité (`feature/...`), puis merge dans `main`.
