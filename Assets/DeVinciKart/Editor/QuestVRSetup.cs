@@ -89,7 +89,7 @@ namespace DeVinciKart.EditorTools
                       "\nPour tester : branche le Quest (Link ou Air Link), puis Play. Voir VR-QUEST.md.");
             if (verbose)
                 EditorUtility.DisplayDialog("DeVinci Kart – VR", "Configuration Meta Quest terminée :" + report +
-                    "\n\nBranche le casque avec Quest Link (ou Air Link), ouvre Piste_CitySlicker et clique sur Play.", "OK");
+                    "\n\nBranche le casque avec Quest Link (ou Air Link), ouvre Menu_Principal et clique sur Play.", "OK");
         }
 
         static void Enable<T>(OpenXRSettings settings) where T : OpenXRFeature

@@ -46,7 +46,7 @@ namespace KartLab
         [Tooltip("Multiplie la vitesse de la main au moment du lancer.")]
         public float throwMultiplier = 1.5f;
         [Tooltip("Mode test : en VR, le bouton X sans objet en réserve donne un objet au hasard (les circuits n'ont pas tous des boîtes à objets). À décocher pour une vraie course.")]
-        public bool testItemOnX = true;
+        public bool testItemOnX = false;
 
         [Tooltip("Main sur le volant : écart (m) entre le centre de la paume et l'axe de la jante (épaisseur de la main + de la jante).")]
         public float wheelPalmLift = .035f;

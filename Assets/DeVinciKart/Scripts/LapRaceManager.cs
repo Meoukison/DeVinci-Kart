@@ -106,7 +106,7 @@ namespace DeVinciKart
                 kart.input.externalInput = new DriveInput { brake = 1f };
             }
             var kb = Keyboard.current;
-            if (Finished && kb != null && kb.enterKey.wasPressedThisFrame)
+            if (Finished && kb != null && kb.enterKey.wasPressedThisFrame && !RivalRaceDirector.Instance)   // Grand Prix / contre-la-montre : la fin est gérée par RaceFinale / TimeTrialManager
                 SceneManager.LoadScene(SceneManager.GetActiveScene().name);
             if (dashText) dashText.text = Finished ? $"ARRIVÉE  {Format(finishTime)}" : $"TOUR {Lap}/{totalLaps}   {Format(RaceTime)}";
         }
@@ -137,7 +137,7 @@ namespace DeVinciKart
 
         void OnGUI()
         {
-            if (KartRaceSkills.CinematicActive) return;
+            if (KartRaceSkills.CinematicActive || RaceFinale.Running) return;
             if (big == null)
             {
                 big = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
@@ -154,7 +154,7 @@ namespace DeVinciKart
             if (lapTimes.Count > 0) sb.AppendLine($"Meilleur  {Format(best)}");
             Shadow(new Rect(0, 20, Screen.width - 24, Screen.height * 0.5f), sb.ToString(), small);
 
-            if (Time.time < messageUntil && Finished)
+            if (Time.time < messageUntil && Finished && !RivalRaceDirector.Instance)
             {
                 string txt = Finished ? $"ARRIVÉE !\n{Format(finishTime)}" : message;
                 Shadow(new Rect(0, 0, Screen.width, Screen.height * 0.6f), txt, big);

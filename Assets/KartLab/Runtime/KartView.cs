@@ -51,6 +51,9 @@ namespace KartLab
         public void Recenter(){calibrated=false;motor.input.Recalibrate();}
         public void SavePreferences(){PlayerPrefs.SetInt("KartAssist",motor.assistedDriving?1:0);PlayerPrefs.SetFloat("KartSeat",seatHeight);PlayerPrefs.SetFloat("KartWheelDistance",wheelDistance);PlayerPrefs.SetFloat("KartWheelRange",motor.input.wheelRange);PlayerPrefs.SetInt("KartComfort",comfortVignette?1:0);PlayerPrefs.Save();}
         public bool comfortVignette = true;
+        /// <summary>Après l'arrivée (podium, crédits, résultats) : le bouton pause est ignoré, sinon B/Échap figeait la fin de course.</summary>
+        public static bool PauseLocked;
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)] static void ResetPauseLock() => PauseLocked = false;
         public Shader fadeShader, vignetteShader;
         bool oldCamera, oldPause, calibrated, oldMenuUse, oldMenuSkill;
         int vrSetting;
@@ -111,7 +114,8 @@ namespace KartLab
         {
             var i = motor.input.Current;
             if (i.camera && !oldCamera && !motor.input.XRActive) thirdPerson = !thirdPerson;
-            if (i.pause && !oldPause){Time.timeScale = Time.timeScale == 0 ? 1 : 0;if(Time.timeScale>0)SavePreferences();}
+            if (PauseLocked) { if (Time.timeScale == 0) Time.timeScale = 1; }
+            else if (i.pause && !oldPause){Time.timeScale = Time.timeScale == 0 ? 1 : 0;if(Time.timeScale>0)SavePreferences();}
             if(motor.input.XRActive&&Time.timeScale==0)
             {
                 // Siège verrouillé : pas de réglage de hauteur ni de profondeur (2 et 3), ils décalaient le volant par rapport aux mains.

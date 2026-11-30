@@ -28,6 +28,10 @@ namespace DeVinciKart
         readonly List<GameObject> myTraps = new List<GameObject>();
         Transform[] rollingWheels, steeringWheels;
         Quaternion[] steeringRest;
+        KartSpinOut spin;
+        float relocateCooldown;
+        KartVoice voice;
+        float lastGap; bool gapInit;
 
         public void Init(RivalRoster.Pilot pilot, KartMotor motor, int index, KartInventory playerInventory)
         {
@@ -35,10 +39,12 @@ namespace DeVinciKart
             phase = Random.value * Mathf.PI * 2f;
             period = Random.Range(24f, 42f);
             noiseSeed = Random.value * 100f;
-            skill = Random.Range(.92f, 1.04f);
+            skill = Random.Range(.97f, 1.07f);   // un peu plus rapides qu'avant : plus dur de rester premier
             baseAcceleration = motor.acceleration;
-            nextItemAt = Time.time + Random.Range(10f, 20f);
+            nextItemAt = Time.time;   // aucun objet au départ
             FindWheels();
+            spin = GetComponent<KartSpinOut>();
+            voice = GetComponent<KartVoice>();
         }
 
         void Start()
@@ -70,7 +76,7 @@ namespace DeVinciKart
             float gap = director.GapToPlayer(this);
 
             // ---------------- arrivée (route ouverte) : on finit sur l'élan puis on freine
-            if (!route.closed && Progress.s >= route.length - 1f && !Finished) { Finished = true; finishedAt = Time.time; }
+            if (!route.closed && Progress.s >= director.FinishS && !Finished) { Finished = true; finishedAt = Time.time; voice?.Say(KartVoice.Kind.Happy, .8f); }
             var lapMgr = LapRaceManager.Instance;
             if (route.closed && lapMgr && Progress.laps >= lapMgr.totalLaps && Progress.total > 0 && !Finished && director.PlayerFinished) { Finished = true; finishedAt = Time.time; }
 
@@ -84,9 +90,13 @@ namespace DeVinciKart
             // ---------------- vitesse : rattrapage élastique autour du rythme du joueur
             float pace = Mathf.Max(director.PlayerSpeedSmoothed, playerTop * .5f);
             float error = TargetGap - gap;
-            float maxFactor = gap < -60f ? 1.75f : 1.4f;
+            // pour revenir sur le joueur : jamais plus de +12 % / +20 % de sa vitesse max (plus de « fusées » qui le rattrapent)
+            float maxFactor = gap < -80f ? 1.28f : gap < 0f ? 1.18f : 1.08f;
             float wanted = Mathf.Clamp(pace + error * .35f, playerTop * .35f, playerTop * maxFactor) * skill;
             if (t < 3f) wanted = Mathf.Max(wanted, playerTop * .8f);   // vrai départ pour tout le monde
+            // juste derrière le joueur : on le rattrape en douceur au lieu de lui rentrer dedans à pleine vitesse
+            if (gap < 0f && gap > -14f && Mathf.Abs(Progress.lateral - director.PlayerProgress.lateral) < 2.2f)
+                wanted = Mathf.Min(wanted, player.Speed + Mathf.Lerp(1.5f, 6f, Mathf.InverseLerp(-3f, -14f, gap)));
             Motor.topSpeed = wanted / Mathf.Max(.3f, scale);
             Motor.acceleration = baseAcceleration * (error > 15f ? 1.6f : 1.15f);
 
@@ -110,14 +120,25 @@ namespace DeVinciKart
             else if (speed > limit + 1.5f) input.throttle = 0f;
             else input.throttle = Mathf.Abs(angle) > 70f ? .45f : 1f;
             if (Finished) { input.throttle = 0; input.brake = Time.time - finishedAt > 1.5f ? .5f : 0f; }
+            if (spin && spin.Spinning) { input.throttle = 0f; input.steering = 0f; }
+
+            // moquerie quand on double le joueur de près
+            if (gapInit && lastGap < 0f && gap >= 0f && Mathf.Abs(gap) < 6f) voice?.Say(KartVoice.Kind.Taunt, .35f);
+            lastGap = gap; gapInit = true;
 
             // ---------------- coincé contre un mur
             if (speed < 1.2f && !Motor.Resetting && !Finished) stuckTime += Time.deltaTime; else stuckTime = 0f;
             if (stuckTime > 1.2f && stuckTime < 2.4f) { input.throttle = 0; input.brake = 1; input.steering = -input.steering; }   // marche arrière
             if (stuckTime > 4f) { stuckTime = 0; Motor.BeginReset(); }
 
-            // ---------------- perdu très loin : replacé hors de vue près du joueur
-            if (!Finished && Mathf.Abs(gap) > 260f && !Motor.Resetting) Relocate(route, Pilot.baseGap > 0 ? 90f : -90f);
+            // ---------------- perdu très loin DERRIÈRE : replacé derrière le joueur, hors de sa vue.
+            // Jamais devant lui : un kart qui apparaît soudain devant le joueur n'est pas naturel.
+            if (!Finished && gap < -220f && !Motor.Resetting && Time.time > relocateCooldown)
+            {
+                relocateCooldown = Time.time + 4f;
+                float back = -Random.Range(75f, 110f);
+                if (OutOfPlayerView(route, director.PlayerProgress.total + back)) Relocate(route, back);
+            }
 
             UseItems(gap);
             Motor.input.externalInput = input;
@@ -136,17 +157,26 @@ namespace DeVinciKart
             var player = director.Player;
             float myLat = Progress.lateral;
 
-            // au contact du joueur : on se rabat sur lui (coups d'épaule, tamponnages)
+            // au contact du joueur : de temps en temps on vient se frotter à lui (côte à côte), sans lui foncer dedans.
+            // Beaucoup plus rare qu'avant, jamais pendant les 10 premières secondes, et seulement pour les pilotes agressifs.
             float pGap = gap;   // >0 : je suis devant
             float pLat = director.PlayerProgress.lateral;
-            bool near = Mathf.Abs(pGap) < 9f;
-            if (near && Time.time > ramCooldownUntil && Time.time > ramUntil && Random.value < Pilot.aggression * Time.deltaTime * 1.6f)
-                { ramUntil = Time.time + Random.Range(1.2f, 2.5f); ramCooldownUntil = ramUntil + Random.Range(1.5f, 4f) / Mathf.Max(.3f, Pilot.aggression); }
+            bool near = Mathf.Abs(pGap) < 7f;
+            float raceTime = Time.time - director.RaceStartTime;
+            float aggr = Mathf.Max(0f, Pilot.aggression - .35f) * .5f;   // Wario ≈ .3, Harmonie = 0
+            if (near && raceTime > 10f && Time.time > ramCooldownUntil && Time.time > ramUntil && Random.value < aggr * Time.deltaTime)
+                { ramUntil = Time.time + Random.Range(.8f, 1.6f); ramCooldownUntil = ramUntil + Random.Range(8f, 16f); }
             if (Time.time < ramUntil)
             {
-                if (!near) { ramUntil = 0; ramCooldownUntil = Time.time + 2f; }
-                else if (pGap > 2.5f) target = pLat;                       // devant : on lui bloque la route
-                else target = pLat + Mathf.Sign(myLat - pLat + .01f) * .4f; // à côté / derrière : on vient le pousser
+                if (!near) { ramUntil = 0; ramCooldownUntil = Time.time + 6f; }
+                else if (pGap > 3f && Pilot.aggression > .8f) target = pLat + Mathf.Sign(myLat - pLat + .01f) * 1.2f;   // devant : lui fait une queue de poisson, sans freiner
+                else target = pLat + Mathf.Sign(myLat - pLat + .01f) * 1.55f;   // à côté : coup d'épaule
+            }
+            else if (near)
+            {
+                // le reste du temps on laisse de la place au joueur
+                float clearance = 2.3f;
+                if (Mathf.Abs(target - pLat) < clearance) target = pLat + Mathf.Sign(target - pLat + (myLat >= pLat ? .01f : -.01f)) * clearance;
             }
 
             // karts plus lents juste devant (IA ou joueur) : on déboîte pour doubler
@@ -175,39 +205,82 @@ namespace DeVinciKart
 
         // ---------------------------------------------------------------- objets
 
+        /// <summary>Objet en réserve : les IA n'en ont QUE s'ils passent dans une boîte à objets (comme le joueur).</summary>
+        public ItemKind Held { get; private set; } = ItemKind.None;
+        float heldAt;
+
+        /// <summary>Appelé par la boîte à objets (TrackZone) quand l'IA la traverse.</summary>
+        public bool GiveItem()
+        {
+            if (Held != ItemKind.None || Finished) return false;
+            bool aheadOfPlayer = director && director.GapToPlayer(this) > 0f;
+            float r = Random.value;
+            Held = aheadOfPlayer ? (r < .45f ? ItemKind.Banana : r < .8f ? ItemKind.GreenShell : ItemKind.Mushroom)
+                                 : (r < .45f ? ItemKind.GreenShell : r < .8f ? ItemKind.Mushroom : ItemKind.Banana);
+            heldAt = Time.time;
+            nextItemAt = Time.time + Random.Range(1.5f, 4f);   // temps de « roulette » avant de pouvoir s'en servir
+#if UNITY_EDITOR
+            Debug.Log($"[DeVinci Kart] {Pilot.display} prend une boîte : {Held}");
+#endif
+            return true;
+        }
+
         void UseItems(float gap)
         {
-            if (Time.time < nextItemAt || Finished || Motor.Resetting || !itemsSource) return;
+            if (Held == ItemKind.None || Time.time < nextItemAt || Finished || Motor.Resetting || !itemsSource) return;
             var player = director.Player;
             Vector3 d = player.transform.position - transform.position;
             float ahead = Vector3.Dot(d, transform.forward), side = Mathf.Abs(Vector3.Dot(d, transform.right));
+            float kept = Time.time - heldAt;
             bool used = false;
-            if (ahead > 4f && ahead < 32f && side < 2.5f && itemsSource.boltPrefab && Random.value < .7f)
+            switch (Held)
             {
-                var bolt = Instantiate(itemsSource.boltPrefab, transform.position + transform.forward * 1.6f + Vector3.up * .45f, transform.rotation);
-                ItemModels.Reskin(bolt, ItemKind.GreenShell);
-                var proj = bolt.GetComponent<KartProjectile>();
-                if (proj) proj.Launch(Motor);
-                used = true;
+                case ItemKind.GreenShell:
+                    if (itemsSource.boltPrefab && ((ahead > 4f && ahead < 32f && side < 2.5f) || kept > 18f))
+                    { Shell(false); used = true; }
+                    else if (itemsSource.boltPrefab && ahead < -4f && ahead > -16f && side < 2f && Random.value < .4f)
+                    { Shell(true); used = true; }   // vers l'arrière, sur le joueur qui colle au pare-chocs
+                    break;
+                case ItemKind.Banana:
+                    if (itemsSource.trapPrefab && ((ahead < -3f && ahead > -22f && side < 3f) || kept > 14f))
+                    {
+                        var trap = Instantiate(itemsSource.trapPrefab, transform.position - transform.forward * 1.9f + Vector3.up * .04f, transform.rotation);
+                        ItemModels.Reskin(trap, ItemKind.Banana);
+                        myTraps.Add(trap);
+                        Destroy(trap, 45f);
+                        while (myTraps.Count > 2) { if (myTraps[0]) Destroy(myTraps[0]); myTraps.RemoveAt(0); }
+                        used = true;
+                    }
+                    break;
+                default:   // champignon
+                    if (TargetGap - gap > 8f || kept > 7f) { Motor.ApplyBoost(1.6f); used = true; }
+                    break;
             }
-            else if (ahead < -3f && ahead > -22f && side < 3f && itemsSource.trapPrefab)
-            {
-                var trap = Instantiate(itemsSource.trapPrefab, transform.position - transform.forward * 1.9f + Vector3.up * .04f, transform.rotation);
-                ItemModels.Reskin(trap, ItemKind.Banana);
-                myTraps.Add(trap);
-                Destroy(trap, 45f);
-                while (myTraps.Count > 2) { if (myTraps[0]) Destroy(myTraps[0]); myTraps.RemoveAt(0); }
-                used = true;
-            }
-            else if (TargetGap - gap > 12f && Random.value < .5f)
-            {
-                Motor.ApplyBoost(1.6f);
-                used = true;
-            }
-            nextItemAt = Time.time + (used ? Random.Range(9f, 18f) : Random.Range(1.5f, 3f));
+            if (used) Held = ItemKind.None;
+            nextItemAt = Time.time + (used ? 1.5f : .5f);
+        }
+
+        void Shell(bool backward)
+        {
+            var rot = backward ? transform.rotation * Quaternion.Euler(0, 180, 0) : transform.rotation;
+            var bolt = Instantiate(itemsSource.boltPrefab, transform.position + transform.forward * (backward ? -1.7f : 1.6f) + Vector3.up * .45f, rot);
+            ItemModels.Reskin(bolt, ItemKind.GreenShell);
+            var proj = bolt.GetComponent<KartProjectile>();
+            if (proj) proj.Launch(Motor);
         }
 
         // ---------------------------------------------------------------- divers
+
+        /// <summary>Le point de la piste est-il hors du champ de vision du joueur (derrière lui ou caché) ?</summary>
+        bool OutOfPlayerView(RaceRoute route, float d)
+        {
+            var cam = Camera.main;
+            Vector3 p = route.PointAt(d) + Vector3.up;
+            if (!cam) return true;
+            Vector3 to = p - cam.transform.position;
+            if (Vector3.Dot(cam.transform.forward, to.normalized) < .25f) return true;    // derrière / sur le côté
+            return Physics.Linecast(cam.transform.position, p, Motor.groundMask, QueryTriggerInteraction.Ignore);   // caché par un bâtiment
+        }
 
         void Relocate(RaceRoute route, float gapFromPlayer)
         {

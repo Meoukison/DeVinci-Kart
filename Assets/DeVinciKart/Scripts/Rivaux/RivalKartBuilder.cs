@@ -45,13 +45,18 @@ namespace DeVinciKart
             motor.assistedDriving = true;
             body.position = pose.position; body.rotation = pose.rotation;
 
-            // carrosserie
-            Transform visual = BuildVisual(go.transform, pilot);
+            // carrosserie, posée sur un pivot qui épouse la pente et sert à la toupie
+            var pivot = new GameObject("Pivot").transform;
+            pivot.SetParent(go.transform, false);
+            Transform visual = BuildVisual(pivot, pilot);
             motor.visual = visual;
 
             var recovery = go.AddComponent<KartRecovery>();
             recovery.offTrackDelay = 2.5f;
             go.AddComponent<KartBumper>();
+            go.AddComponent<KartSpinOut>();
+            go.AddComponent<KartGroundStick>().pivot = pivot;
+            go.AddComponent<KartVoice>().pilotId = pilot.id;
 
             var driver = go.AddComponent<RivalDriver>();
             driver.Init(pilot, motor, index, playerInventory);
@@ -92,7 +97,7 @@ namespace DeVinciKart
                 driver.transform.localScale = Vector3.one;
                 foreach (var c in driver.GetComponentsInChildren<Collider>(true)) Object.Destroy(c);
                 foreach (var r in driver.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-                SetLayer(driver.transform, root.gameObject.layer);
+                SetLayer(driver.transform, root.root.gameObject.layer);
             }
             else Debug.LogWarning($"[DeVinci Kart] Modèle du pilote introuvable : Resources/Pilotes/{pilot.id}.glb");
 

@@ -11,7 +11,9 @@ namespace DeVinciKart
     ///  - le joueur part DERNIER, les IA occupent la grille devant lui ;
     ///  - les IA restent groupées autour du joueur quelle que soit sa vitesse (certaines devant, d'autres derrière),
     ///    leurs écarts visés oscillent pour provoquer dépassements et redépassements ;
-    ///  - chocs renforcés entre karts (KartBumper), classement affiché à l'écran et dans le cockpit.
+    ///  - chocs selon la vitesse (KartBumper), classement affiché façon Mario Kart (1st, 2nd…) à l'écran et dans le cockpit ;
+    ///  - à l'arrivée : podium avec la coupe, puis cinématique de fin et crédits (RaceFinale).
+    /// En contre-la-montre (GameMode.TimeTrial) : pas d'adversaires, chrono et fantôme (TimeTrialManager).
     /// Désactivable : menu DeVinci Kart > Rivaux IA > Activer, ou RivalRaceDirector.Enabled = false.
     /// </summary>
     [DefaultExecutionOrder(-50)]
@@ -40,11 +42,21 @@ namespace DeVinciKart
         public float RaceStartTime { get; private set; }
         public bool PlayerFinished { get; private set; }
         public int FinalRank { get; private set; }
+        public float PlayerFinishTime { get; private set; }
+        /// <summary>Abscisse (m) de la ligne d'arrivée sur la route : sous la bannière FINISH (et non au bout du tracé).</summary>
+        public float FinishS { get; private set; }
+        public bool TimeTrial { get; private set; }
+        /// <summary>Ordre d'arrivée des IA (les premières arrivées d'abord).</summary>
+        public readonly List<RivalDriver> FinishOrder = new List<RivalDriver>();
+        public event System.Action OnPlayerFinished;
 
         KartRaceSkills playerSkills;
-        TextMesh dashRank;
-        GUIStyle bigStyle, smallStyle;
+        GUIStyle smallStyle;
         float rankChangedAt; int shownRank;
+        SpriteRenderer dashRank;
+        Vector3 dashRankScale;
+        static Texture2D[] positionTex;
+        static Sprite[] positionSprites;
 
         // ------------------------------------------------------------------ installation automatique
 
@@ -61,15 +73,17 @@ namespace DeVinciKart
 
         static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
-            if (!IsEnabled() || Instance) return;
+            if (Instance) return;
             if (TrackRoute.All.Count == 0 && !Object.FindAnyObjectByType<TrackRoute>()) return;
 #if UNITY_EDITOR
             if (UnityEditor.SessionState.GetBool(TrackAutopilotTest.SessionKey, false)) return;   // test de piste automatique : pas d'adversaires
 #endif
             var player = FindPlayer();
             if (!player) return;
-            var go = new GameObject("Rivaux_IA");
-            go.AddComponent<RivalRaceDirector>().Setup(player);
+            bool tt = GameMode.IsTimeTrial;
+            if (!tt && !IsEnabled()) return;
+            var go = new GameObject(tt ? "Contre_La_Montre" : "Rivaux_IA");
+            go.AddComponent<RivalRaceDirector>().Setup(player, tt);
         }
 
         public static bool IsEnabled()
@@ -95,16 +109,30 @@ namespace DeVinciKart
 
         // ------------------------------------------------------------------ mise en place
 
-        void Setup(KartMotor player)
+        void Setup(KartMotor player, bool timeTrial)
         {
             Instance = this;
             Player = player;
+            TrackZone.OtherPickup = m => { var r = m ? m.GetComponent<RivalDriver>() : null; return r && r.GiveItem(); };
+            TimeTrial = timeTrial;
             playerSkills = player.GetComponent<KartRaceSkills>();
             TrackRoute main = null;
             foreach (var r in TrackRoute.All) if (r && !r.alternative && r.points != null && r.points.Length > 2) { main = r; break; }
             if (!main) main = FindAnyObjectByType<TrackRoute>();
             if (!main || main.points == null || main.points.Length < 3) { Destroy(gameObject); return; }
             Route = new RaceRoute(main);
+            FinishS = FindFinish();
+
+            if (!player.GetComponent<KartBumper>()) player.gameObject.AddComponent<KartBumper>();
+            if (!player.GetComponent<KartSpinOut>()) player.gameObject.AddComponent<KartSpinOut>();
+            if (!player.GetComponent<StarMusic>()) player.gameObject.AddComponent<StarMusic>();
+
+            if (timeTrial)
+            {
+                gameObject.AddComponent<TimeTrialManager>().Init(this);
+                Debug.Log("[DeVinci Kart] Contre-la-montre : seul en piste.");
+                return;
+            }
 
             var slots = BuildGrid(player, RivalRoster.All.Length + 1);
             // le joueur prend la dernière place
@@ -120,8 +148,8 @@ namespace DeVinciKart
                 var rival = builder.Build(RivalRoster.All[i], slots[i], i);
                 if (rival) Rivals.Add(rival);
             }
-            if (!player.GetComponent<KartBumper>()) player.gameObject.AddComponent<KartBumper>();
             CreateDashRank();
+            gameObject.AddComponent<RaceFinale>();
             Debug.Log($"[DeVinci Kart] {Rivals.Count} pilotes IA sur la grille, le joueur part {Rivals.Count + 1}e.");
         }
 
@@ -199,26 +227,58 @@ namespace DeVinciKart
         {
             if (!Player) return;
             if (!RaceStarted && Started()) { RaceStarted = true; RaceStartTime = Time.time; }
+#if UNITY_EDITOR
+            // Test (éditeur seulement) : F9 téléporte le joueur juste avant l'arrivée pour voir le podium / les crédits.
+            var kbd = UnityEngine.InputSystem.Keyboard.current;
+            if (RaceStarted && !PlayerFinished && kbd != null && kbd.f9Key.wasPressedThisFrame && !Route.closed)
+            {
+                Vector3 p = Route.PointAt(FinishS - 6f);
+                if (DKFx.Ground(p, out Vector3 g)) p = g + Vector3.up * .05f;
+                var rot = Quaternion.LookRotation(Route.DirAt(FinishS - 6f), Vector3.up);
+                Player.ClearForRescue();
+                Player.Body.position = p; Player.Body.rotation = rot; Player.transform.SetPositionAndRotation(p, rot);
+                PlayerProgress.hint = -1;
+                // quelques IA arrivées avant lui, pour remplir le podium
+                for (int i = 0; i < Rivals.Count; i++)
+                {
+                    if (!Rivals[i]) continue;
+                    float d = FinishS - 22f - i * 5f;
+                    Vector3 rp = Route.PointAt(d) + Route.RightAt(d) * (i % 2 == 0 ? 2f : -2f);
+                    if (DKFx.Ground(rp, out Vector3 rg)) rp = rg + Vector3.up * .05f;
+                    var rv = Rivals[i].Motor;
+                    rv.ClearForRescue(); rv.Body.position = rp; rv.Body.rotation = rot; rv.transform.SetPositionAndRotation(rp, rot);
+                    Rivals[i].Progress.hint = -1;
+                }
+            }
+#endif
             PlayerSpeedSmoothed = Mathf.Lerp(PlayerSpeedSmoothed, Player.Speed, 1f - Mathf.Exp(-1.5f * Time.deltaTime));
             UpdateProgress(false);
+
+            foreach (var r in Rivals) if (r && r.Finished && !FinishOrder.Contains(r)) FinishOrder.Add(r);
 
             // classement
             int rank = 1;
             foreach (var r in Rivals) if (r && (r.Finished || r.Progress.total > PlayerProgress.total)) rank++;
             if (!PlayerFinished)
             {
-                if (rank != PlayerRank) rankChangedAt = Time.time;
+                if (rank != PlayerRank) { rankChangedAt = Time.time; if (RaceStarted) PlayRankSound(rank < PlayerRank); }
                 PlayerRank = rank;
-                if (IsPlayerFinished()) { PlayerFinished = true; FinalRank = PlayerRank; Player.Notify("FINISH " + Ordinal(FinalRank)); }
+                if (RaceStarted && IsPlayerFinished())
+                {
+                    PlayerFinished = true; FinalRank = PlayerRank; PlayerFinishTime = Time.time - RaceStartTime;
+                    Player.Notify(TimeTrial ? "FINISH" : "FINISH " + Ordinal(FinalRank));
+                    OnPlayerFinished?.Invoke();
+                }
             }
             var inv = Player.GetComponent<KartInventory>();
-            if (inv) inv.SetRacePosition(PlayerRank, RacerCount);
-            if (dashRank)
-            {
-                int show = PlayerFinished ? FinalRank : PlayerRank;
-                dashRank.text = $"{Ordinal(show)} / {RacerCount}";
-                dashRank.color = show == 1 ? new Color(1f, .85f, .2f) : show <= 3 ? Color.white : new Color(.75f, .9f, 1f);
-            }
+            if (inv && !TimeTrial) inv.SetRacePosition(PlayerRank, RacerCount);
+            UpdateDashRank();
+        }
+
+        void PlayRankSound(bool gained)
+        {
+            var c = DKFx.Clip(gained ? "Audio/Sfx/Etincelle" : "Audio/Sfx/Plot");
+            DKFx.Play2D(c, gained ? .35f : .2f, gained ? 1.25f : .8f);
         }
 
         bool Started()
@@ -235,7 +295,29 @@ namespace DeVinciKart
         {
             var lap = LapRaceManager.Instance;
             if (lap) return lap.Finished;
-            return !Route.closed && PlayerProgress.s >= Route.length - 2f;
+            return !Route.closed && PlayerProgress.s >= FinishS;
+        }
+
+        /// <summary>La ligne d'arrivée = arche + bannière FINISH du circuit (« Arche_Arrivee », « Banniere_Finish », « Ligne_Arrivee »).</summary>
+        float FindFinish()
+        {
+            float end = Route.length - 2f;
+            if (Route.closed) return end;
+            Vector3? pos = null;
+            foreach (var name in new[] { "Arche_Arrivee", "Banniere_Finish", "Ligne_Arrivee", "Portique_Arrivee" })
+            {
+                var go = GameObject.Find(name);
+                if (!go) continue;
+                var r = go.GetComponentInChildren<Renderer>();
+                pos = name == "Ligne_Arrivee" && r ? r.bounds.center : go.transform.position;
+                break;
+            }
+            if (!pos.HasValue) return end;
+            int hint = -1;
+            float s = Route.Project(pos.Value, ref hint, out _, out float dist);
+            if (dist > 25f || s < Route.length * .5f) return end;
+            Debug.Log($"[DeVinci Kart] Ligne d'arrivée sous la bannière FINISH : {s:0} m (tracé : {Route.length:0} m).");
+            return Mathf.Min(s + .5f, end);
         }
 
         /// <summary>Écart (m) d'une IA avec le joueur le long de la piste (positif = devant le joueur).</summary>
@@ -243,52 +325,86 @@ namespace DeVinciKart
 
         public static string Ordinal(int n) => n == 1 ? "1er" : n + "e";
 
-        // ------------------------------------------------------------------ affichage
+        /// <summary>
+        /// Classement final : null représente le joueur. IA arrivées dans l'ordre d'arrivée,
+        /// les autres selon leur avance sur la piste ; le joueur à sa place d'arrivée.
+        /// </summary>
+        public List<RivalDriver> Standings()
+        {
+            var list = new List<RivalDriver>(FinishOrder);
+            var rest = new List<RivalDriver>();
+            foreach (var r in Rivals) if (r && !list.Contains(r)) rest.Add(r);
+            rest.Sort((a, b) => b.Progress.total.CompareTo(a.Progress.total));
+            list.AddRange(rest);
+            int at = Mathf.Clamp((PlayerFinished ? FinalRank : PlayerRank) - 1, 0, list.Count);
+            list.Insert(at, null);
+            return list;
+        }
+
+        // ------------------------------------------------------------------ affichage façon Mario Kart (1st, 2nd…)
+
+        public static Texture2D PositionTexture(int rank)
+        {
+            if (positionTex == null)
+            {
+                positionTex = new Texture2D[13];
+                positionSprites = new Sprite[13];
+                for (int i = 1; i <= 12; i++)
+                {
+                    var t = Resources.Load<Texture2D>($"HUD/Positions/Position_{i:00}");
+                    if (!t) continue;
+                    t.wrapMode = TextureWrapMode.Clamp;
+                    positionTex[i] = t;
+                    positionSprites[i] = Sprite.Create(t, new Rect(0, 0, t.width, t.height), new Vector2(.5f, .5f), t.width / .2f);
+                }
+            }
+            rank = Mathf.Clamp(rank, 1, 12);
+            return positionTex[rank];
+        }
+
+        public static Sprite PositionSprite(int rank) { PositionTexture(rank); return positionSprites[Mathf.Clamp(rank, 1, 12)]; }
 
         void CreateDashRank()
         {
             var go = new GameObject("Affichage_Position");
             go.transform.SetParent(Player.transform, false);
-            go.transform.localPosition = new Vector3(-.42f, 1.24f, 1.15f);
-            go.transform.localRotation = Quaternion.Euler(8f, -12f, 0f);
-            dashRank = go.AddComponent<TextMesh>();
-            dashRank.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            dashRank.GetComponent<MeshRenderer>().sharedMaterial = dashRank.font.material;
-            dashRank.fontSize = 72;
-            dashRank.characterSize = .0065f;
-            dashRank.anchor = TextAnchor.MiddleCenter;
-            dashRank.fontStyle = FontStyle.Bold;
+            go.transform.localPosition = new Vector3(-.40f, 1.27f, 1.12f);
+            go.transform.localRotation = Quaternion.Euler(10f, -14f, 0f);
+            dashRank = go.AddComponent<SpriteRenderer>();
+            dashRank.sprite = PositionSprite(PlayerRank);
+            dashRank.sortingOrder = 50;
+            dashRankScale = Vector3.one * .9f;   // ~18 cm : lisible d'un coup d'œil dans le casque
+            go.transform.localScale = dashRankScale;
+        }
+
+        void UpdateDashRank()
+        {
+            if (!dashRank) return;
+            int show = PlayerFinished ? FinalRank : PlayerRank;
+            if (show != shownRank) { shownRank = show; dashRank.sprite = PositionSprite(show); }
+            float age = Time.time - rankChangedAt;
+            float pop = age < .12f ? Mathf.Lerp(1f, 1.35f, age / .12f) : age < .35f ? Mathf.Lerp(1.35f, 1f, (age - .12f) / .23f) : 1f;
+            dashRank.transform.localScale = dashRankScale * pop;
+            dashRank.enabled = !KartRaceSkills.CinematicActive && !RaceFinale.Running && Player.input && Player.input.XRActive;   // sur écran : affichage en bas à droite
         }
 
         void OnGUI()
         {
-            if (!Player || KartRaceSkills.CinematicActive || (Player.input && Player.input.XRActive)) return;
-            if (bigStyle == null)
-            {
-                bigStyle = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, alignment = TextAnchor.UpperLeft };
-                smallStyle = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, alignment = TextAnchor.UpperLeft };
-            }
+            if (TimeTrial || !Player || KartRaceSkills.CinematicActive || RaceFinale.Running || (Player.input && Player.input.XRActive)) return;
             int show = PlayerFinished ? FinalRank : PlayerRank;
-            float pulse = Mathf.Clamp01(1f - (Time.time - rankChangedAt) / .5f);
-            bigStyle.fontSize = Mathf.RoundToInt(Screen.height * (.085f + .02f * pulse));
-            smallStyle.fontSize = Mathf.RoundToInt(Screen.height * .03f);
-            float x = Screen.width * .5f - Screen.height * .09f, y = Screen.height * .02f;
-            Color c = show == 1 ? new Color(1f, .84f, .2f) : show <= 3 ? Color.white : new Color(.7f, .88f, 1f);
-            Shadow(new Rect(x, y, Screen.width * .3f, Screen.height * .12f), Ordinal(show), bigStyle, c);
-            Shadow(new Rect(x + Screen.height * .13f, y + Screen.height * .055f, Screen.width * .2f, Screen.height * .05f), "/ " + RacerCount, smallStyle, Color.white);
-            if (PlayerFinished)
+            var tex = PositionTexture(show);
+            float age = Time.time - rankChangedAt;
+            float pop = age < .12f ? Mathf.Lerp(1f, 1.3f, age / .12f) : age < .35f ? Mathf.Lerp(1.3f, 1f, (age - .12f) / .23f) : 1f;
+            float size = Screen.height * .24f * pop;
+            // en bas à droite, comme dans Mario Kart 8
+            var r = new Rect(Screen.width - size - Screen.height * .03f, Screen.height - size - Screen.height * .02f, size, size);
+            if (tex) GUI.DrawTexture(r, tex, ScaleMode.ScaleToFit, true);
+            else
             {
-                var s = new GUIStyle(bigStyle) { alignment = TextAnchor.MiddleCenter };
-                Shadow(new Rect(0, Screen.height * .62f, Screen.width, Screen.height * .12f), $"Tu termines {Ordinal(FinalRank)} sur {RacerCount}", s, c);
+                if (smallStyle == null) smallStyle = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                smallStyle.fontSize = Mathf.RoundToInt(Screen.height * .08f);
+                GUI.Label(r, Ordinal(show), smallStyle);
             }
-        }
-
-        static void Shadow(Rect r, string text, GUIStyle s, Color c)
-        {
-            s.normal.textColor = new Color(0, 0, 0, .75f);
-            GUI.Label(new Rect(r.x + 3, r.y + 3, r.width, r.height), text, s);
-            s.normal.textColor = c;
-            GUI.Label(r, text, s);
         }
 
         void OnDestroy() { if (Instance == this) Instance = null; }

@@ -10,6 +10,8 @@ namespace KartLab
         public ItemKind fixedItem;
         public Transform visual, spawn;
         public float respawnSeconds = 5;
+        /// <summary>Prise d'objet par un kart sans inventaire (pilotes IA) : renvoie vrai si l'objet a été pris.</summary>
+        public static System.Func<KartMotor, bool> OtherPickup;
         [Tooltip("Cache l'objet et son nom à l'intérieur de la boîte (seuls les « ? » restent visibles).")]
         public bool hideItemPreview = true;
         float availableAt;
@@ -46,8 +48,9 @@ namespace KartLab
             switch (kind)
             {
                 case ZoneKind.ItemBox:
-                    if (Time.time >= availableAt && motor.TryGetComponent<KartInventory>(out var inventory) && inventory.Pickup(fixedItem))
-                        availableAt = Time.time + respawnSeconds;
+                    if (Time.time < availableAt) break;
+                    if (motor.TryGetComponent<KartInventory>(out var inventory)) { if (inventory.Pickup(fixedItem)) availableAt = Time.time + respawnSeconds; }
+                    else if (OtherPickup != null && OtherPickup(motor)) availableAt = Time.time + respawnSeconds;
                     break;
                 case ZoneKind.Boost:
                     if (!lastBoost.TryGetValue(motor, out float next) || Time.time >= next)

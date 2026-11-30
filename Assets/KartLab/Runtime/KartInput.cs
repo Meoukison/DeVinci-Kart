@@ -10,7 +10,7 @@ namespace KartLab
     public struct DriveInput
     {
         public float steering, throttle, brake;
-        public bool skill, use, reset, pause, camera, backward, horn;
+        public bool skill, use, reset, pause, camera, backward, forward, horn;
     }
 
     /// <summary>Two-hand virtual wheel; replace this adapter to integrate another input provider.</summary>
@@ -89,6 +89,8 @@ namespace KartLab
                 input.skill = rightTracked && Button(r, CommonUsages.primaryButton);
                 input.use = leftTracked && Button(l, CommonUsages.primaryButton);
                 input.backward=l.TryGetFeatureValue(CommonUsages.primary2DAxis,out Vector2 stick)&&stick.y<-.5f;
+                // Stick gauche vers le haut + X : banane / carapace lancée DEVANT ; vers le bas + X : DERRIÈRE.
+                input.forward=stick.y>.5f;
                 input.reset = leftTracked && Button(l, CommonUsages.secondaryButton);
                 input.pause = rightTracked && Button(r, CommonUsages.secondaryButton);
                 input.horn = rightTracked && Button(r, CommonUsages.primary2DAxisClick);
@@ -105,12 +107,32 @@ namespace KartLab
                     input.throttle = k.wKey.isPressed || k.upArrowKey.isPressed ? 1 : 0;
                     input.brake = k.sKey.isPressed || k.downArrowKey.isPressed ? 1 : 0;
                     input.skill = k.spaceKey.isPressed;
+                    // E : objet lancé DEVANT (carapace, banane en cloche) · Q : objet lâché / lancé DERRIÈRE
                     input.use = k.eKey.isPressed || k.eKey.wasPressedThisFrame || k.qKey.isPressed || k.qKey.wasPressedThisFrame;
                     input.backward=k.qKey.isPressed||k.qKey.wasPressedThisFrame;
+                    input.forward=k.eKey.isPressed||k.eKey.wasPressedThisFrame;
                     input.reset = k.rKey.isPressed;
                     input.pause = k.escapeKey.isPressed || k.escapeKey.wasPressedThisFrame;
                     input.camera = k.cKey.isPressed || k.cKey.wasPressedThisFrame;
                     input.horn = k.hKey.isPressed || k.hKey.wasPressedThisFrame;
+                }
+                var g = Gamepad.current;
+                if (g != null)
+                {
+                    // Manette : stick gauche = volant, RT = accélérer, LT = freiner, A = dérapage,
+                    // RB / X = objet (stick vers le haut : devant, vers le bas : derrière), Y = retour piste, Start = pause.
+                    Vector2 st = g.leftStick.ReadValue();
+                    if (Mathf.Abs(st.x) > .12f) { steering = Mathf.MoveTowards(steering, st.x, Time.unscaledDeltaTime * 6); input.steering = steering; }
+                    input.throttle = Mathf.Max(input.throttle, g.rightTrigger.ReadValue());
+                    input.brake = Mathf.Max(input.brake, g.leftTrigger.ReadValue());
+                    input.skill |= g.buttonSouth.isPressed;
+                    bool itemBtn = g.rightShoulder.isPressed || g.buttonWest.isPressed;
+                    input.use |= itemBtn;
+                    if (itemBtn) { input.backward |= st.y < -.5f; input.forward |= st.y > .5f; }
+                    input.reset |= g.buttonNorth.isPressed;
+                    input.pause |= g.startButton.isPressed;
+                    input.camera |= g.selectButton.isPressed;
+                    input.horn |= g.leftStickButton.isPressed;
                 }
             }
             Current = input;

@@ -15,8 +15,8 @@ namespace DeVinciKart
         public Vector2 min, max;               // bornes (u, v) en mètres couvertes par la texture
         public bool showOnScreen = true, showCockpitPanel;   // petit écran dans le cockpit : désactivé
         public float screenWidth = 460f;
-        public Vector3 cockpitLocalPos = new Vector3(0.5f, 0.98f, 0.85f);
-        public float cockpitWidth = 0.3f, cockpitTilt = 25f, cockpitYaw = 28f;
+        public Vector3 cockpitLocalPos = new Vector3(0.46f, 1.02f, 0.88f);
+        public float cockpitWidth = 0.36f, cockpitTilt = 25f, cockpitYaw = 28f;
 
         KartMotor kart;
         Texture2D arrow;
@@ -27,7 +27,11 @@ namespace DeVinciKart
             kart = RivalRaceDirector.FindPlayer();
             if (!kart) kart = FindAnyObjectByType<KartMotor>();
             arrow = MakeArrow(64);
-            if (showCockpitPanel && kart && map) BuildPanel();
+            // GPS dans le cockpit : toujours construit, affiché dans le casque (l'affichage écran OnGUI n'existe pas en VR)
+            // valeurs imposées (la scène générée gardait d'anciennes valeurs : GPS loin et minuscule)
+            cockpitLocalPos = new Vector3(0.36f, 1.12f, 0.78f);
+            cockpitWidth = 0.42f; cockpitTilt = 22f; cockpitYaw = 22f;
+            if (kart && map) BuildPanel();
         }
 
         Vector3 KartPos => kart.Body ? kart.Body.position : kart.transform.position;
@@ -50,6 +54,19 @@ namespace DeVinciKart
             panel.SetParent(kart.transform, false);
             panel.localPosition = cockpitLocalPos;
             panel.localRotation = Quaternion.Euler(cockpitTilt, cockpitYaw, 0f);   // tourné vers le pilote, à droite du volant
+            // Placement en mètres réels, à côté du volant (le kart joueur peut être mis à l'échelle : on compense)
+            var view = kart.GetComponent<KartView>();
+            if (view && view.wheel)
+            {
+                Transform k = kart.transform;
+                Vector3 seat = k.TransformPoint(view.seat + Vector3.forward * view.vrSeatForward);
+                Vector3 wheelPos = view.wheel.position;
+                panel.position = wheelPos + k.right * .34f + Vector3.up * .1f + k.forward * .02f;
+                Vector3 look = panel.position - (seat + Vector3.up * .05f);
+                panel.rotation = Quaternion.LookRotation(look, Vector3.up);
+            }
+            float sc = Mathf.Max(1e-3f, kart.transform.lossyScale.x);
+            panel.localScale = Vector3.one / sc;
 
             var back = GameObject.CreatePrimitive(PrimitiveType.Quad);
             DestroyImmediate(back.GetComponent<Collider>());
@@ -77,16 +94,49 @@ namespace DeVinciKart
 
         static Material Mat(Texture tex, Color c)
         {
-            var mat = new Material(Shader.Find("Sprites/Default")) { mainTexture = tex, color = c };
+            var mat = DKFx.SpriteMat(c); mat.mainTexture = tex;
             mat.renderQueue = 3100;
             return mat;
         }
 
+        readonly System.Collections.Generic.List<(RivalDriver r, Transform t)> dots3D = new System.Collections.Generic.List<(RivalDriver, Transform)>();
+
         void LateUpdate()
         {
             if (!kart || !marker || !map) return;
+#if UNITY_EDITOR
+            // test sans casque : F8 affiche / cache le GPS du cockpit
+            var kb = UnityEngine.InputSystem.Keyboard.current;
+            if (kb != null && kb.f8Key.wasPressedThisFrame) showCockpitPanel = !showCockpitPanel;
+#endif
+            bool show = showCockpitPanel || (kart.input && kart.input.XRActive);
+            if (panel.gameObject.activeSelf != show) panel.gameObject.SetActive(show);
+            if (!show) return;
             Vector2 uv = UV(KartPos);
             float w = cockpitWidth, h = w * map.height / (float)map.width;
+            // pastilles des pilotes IA
+            var dir = RivalRaceDirector.Instance;
+            if (dir && dots3D.Count == 0 && dir.Rivals.Count > 0)
+            {
+                if (!dot) dot = MakeDot(32);
+                foreach (var rv in dir.Rivals)
+                {
+                    if (!rv) continue;
+                    var q = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                    Destroy(q.GetComponent<Collider>());
+                    q.name = "IA_" + rv.Pilot.id;
+                    q.transform.SetParent(panel, false);
+                    q.transform.localScale = Vector3.one * w * .045f;
+                    q.GetComponent<MeshRenderer>().material = Mat(dot, rv.Pilot.paint);
+                    dots3D.Add((rv, q.transform));
+                }
+            }
+            foreach (var (rv, t) in dots3D)
+            {
+                if (!rv || !t) continue;
+                Vector2 ruv = UV(rv.transform.position);
+                t.localPosition = new Vector3((ruv.x - .5f) * w, (ruv.y - .5f) * h, -.002f);
+            }
             marker.localPosition = new Vector3((uv.x - 0.5f) * w, (uv.y - 0.5f) * h, -0.004f);
             marker.localRotation = Quaternion.Euler(0f, 0f, Heading() - 90f);
         }

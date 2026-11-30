@@ -49,6 +49,8 @@ namespace KartLab
         public int HitCount { get; private set; }
         public string LastEvent { get; private set; } = "READY TO DRIVE";
         public event Action<string> Feedback;
+        /// <summary>Le kart vient d'être touché (carapace, banane, étoile, gros choc) : facteur de vitesse conservé.</summary>
+        public event Action<float> Hit;
         public Pose SafePose { get; private set; }
         public bool Resetting => resetUntil > Time.time || Rescuing;
         /// <summary>Vrai pendant le repêchage par Lakitu (DeVinciKart.KartRescue) : le kart est porté, pas d'écran noir.</summary>
@@ -96,7 +98,7 @@ namespace KartLab
         {
             if (!input || Time.timeScale == 0) return;
             var i = input.Current;
-            if (i.use && !previousUse && !Resetting) GetComponent<KartInventory>()?.Use(i.backward);
+            if (i.use && !previousUse && !Resetting) GetComponent<KartInventory>()?.Use(i.backward, i.forward);
             if (i.skill && !previousSkill && Grounded && Speed >= 6 && Time.time >= jumpReady && !Resetting && !driveLocked)
             { skillMode = Mathf.Abs(i.steering) > .2f ? 1 : 2; Charge = 0; driftDirection = Mathf.Sign(i.steering); if(skillMode==1)Notify("DRIFT"); }
             if (i.skill && skillMode != 0)
@@ -305,7 +307,7 @@ namespace KartLab
             slows.Add(new Vector2(Mathf.Clamp(factor, .1f, 1), Time.time + duration));
             protectedUntil = Time.time + 2; HitCount++;
             var v = Body.linearVelocity; Body.linearVelocity = new Vector3(v.x * factor, v.y, v.z * factor);
-            skillMode = 0; Charge = 0; Notify("HIT - SLOW DOWN"); return true;
+            skillMode = 0; Charge = 0; Notify("HIT - SLOW DOWN"); Hit?.Invoke(factor); return true;
         }
         public void SetCheckpoint(Vector3 position, Quaternion rotation) => SafePose = new Pose(position, rotation);
         public void BeginReset()

@@ -49,7 +49,7 @@ namespace KartLab
         public static string Name(ItemKind kind) => kind switch
         { ItemKind.Mushroom=>"DASH MUSHROOM",ItemKind.Star=>"SUPER STAR",ItemKind.GreenShell=>"GREEN SHELL",ItemKind.Banana=>"BANANA",ItemKind.GoldenMushroom=>"GOLDEN MUSHROOM",_=>"EMPTY" };
         public Texture2D Icon(ItemKind kind) => icons!=null && (int)kind<icons.Length ? icons[(int)kind] : null;
-        public bool Use(bool backward=false)
+        public bool Use(bool backward=false, bool forward=false)
         {
             if (Held == ItemKind.None || Rolling || Time.time < nextUse || !motor || motor.Resetting) return false;
             if (Held == ItemKind.GreenShell && !boltPrefab || Held == ItemKind.Banana && !trapPrefab) return false;
@@ -63,8 +63,20 @@ namespace KartLab
                     ItemModels.Reskin(bolt, Held);
                     bolt.GetComponent<KartProjectile>().Launch(motor); break;
                 case ItemKind.Banana:
-                    var trap = Instantiate(trapPrefab, transform.position - transform.forward * 1.8f + Vector3.up * .04f, transform.rotation);
-                    ItemModels.Reskin(trap, ItemKind.Banana);
+                    GameObject trap;
+                    if (forward && !backward)
+                    {
+                        // Banane lancée en cloche DEVANT le kart (comme dans Mario Kart en poussant le stick vers le haut).
+                        trap = Instantiate(trapPrefab, transform.position + transform.forward * 1.2f + Vector3.up * 1.1f, transform.rotation);
+                        ItemModels.Reskin(trap, ItemKind.Banana);
+                        float ahead = 13f + Mathf.Max(0, motor.Speed) * .55f;
+                        ThrownBanana.Launch(trap, transform.position + transform.forward * ahead, .65f);
+                    }
+                    else
+                    {
+                        trap = Instantiate(trapPrefab, transform.position - transform.forward * 1.8f + Vector3.up * .04f, transform.rotation);
+                        ItemModels.Reskin(trap, ItemKind.Banana);
+                    }
                     traps.Enqueue(trap);
                     while (traps.Count > 2) { var old = traps.Dequeue(); if (old) Destroy(old); }
                     break;
